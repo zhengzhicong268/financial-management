@@ -35,13 +35,13 @@ export default function Reimbursements() {
 
   const canAdvance = (item: Reimbursement) => {
     if (!user) return false
-    if (['待提交', '已驳回'].includes(item.status)) return user.role !== 'employee' || item.claimant === user.name
-    if (item.status === '审批中') return user.role === 'finance' || user.role === 'boss'
-    if (item.status === '待打款') return user.role === 'finance'
+    if (['待提交', '已驳回'].includes(item.status)) return ['finance', 'boss', 'admin'].includes(user.role) || item.claimant === user.name
+    if (item.status === '审批中') return ['finance', 'boss', 'admin'].includes(user.role)
+    if (item.status === '待打款') return user.role === 'finance' || user.role === 'admin'
     return false
   }
 
-  const canReject = (item: Reimbursement) => item.status === '审批中' && user?.role !== 'employee'
+  const canReject = (item: Reimbursement) => item.status === '审批中' && Boolean(user && ['finance', 'boss', 'admin'].includes(user.role))
   const canDelete = (item: Reimbursement) => ['待提交', '已驳回'].includes(item.status) && (user?.role !== 'employee' || item.claimant === user.name)
   const actionFor = (item: Reimbursement) => canAdvance(item) ? statusAction(item.status) : undefined
 
@@ -62,7 +62,7 @@ export default function Reimbursements() {
 
   const confirmPayment = (event: React.FormEvent) => {
     event.preventDefault()
-    if (!paying || !user || user.role !== 'finance') return toast.error('只有财务身份可以登记打款')
+    if (!paying || !user || (user.role !== 'finance' && user.role !== 'admin')) return toast.error('只有财务或最高管理员可以登记打款')
     if (!paymentForm.paymentDate || !paymentConfirmed) return
     recordPayment(paying.id, {
       ...paymentForm,
@@ -109,7 +109,7 @@ export default function Reimbursements() {
           {selected.note && <div className="rounded-lg bg-[#f5f7f6] p-3 text-sm leading-6 text-muted-foreground">{selected.note}</div>}
           {selected.payment && <div className="rounded-xl border border-[#c9dfd0] bg-[#f1f7f3] p-4"><div className="flex items-center gap-2 text-sm font-semibold text-primary"><ShieldCheck className="size-4" />线下打款登记</div><div className="mt-3 grid gap-3 text-sm sm:grid-cols-2"><div><div className="text-xs text-muted-foreground">实际转账日期</div><div className="mt-1 text-ink">{selected.payment.paymentDate}</div></div><div><div className="text-xs text-muted-foreground">付款方式</div><div className="mt-1 text-ink">{selected.payment.paymentMethod}</div></div><div><div className="text-xs text-muted-foreground">银行流水号</div><div className="mt-1 break-all font-mono text-xs text-ink">{selected.payment.transactionReference || '未填写'}</div></div><div><div className="text-xs text-muted-foreground">登记人</div><div className="mt-1 text-ink">{selected.payment.confirmedBy}</div></div></div></div>}
           <div><h3 className="text-sm font-semibold text-ink">处理记录</h3><ol className="mt-3 space-y-0">{selected.history.map((history, index) => <li key={`${history.status}-${index}`} className="relative flex gap-3 pb-5 last:pb-0"><span className={`mt-1 flex size-5 shrink-0 items-center justify-center rounded-full ${history.status === '已驳回' ? 'bg-rose-100 text-rose-700' : 'bg-[#e2efe6] text-primary'}`}>{history.status === '已驳回' ? <XCircle className="size-3.5" /> : <CheckCircle2 className="size-3.5" />}</span><div className="min-w-0 flex-1 border-b border-border pb-4 text-sm last:border-0"><div className="flex flex-wrap justify-between gap-2"><span className="font-medium text-ink">{history.note}</span><span className="text-xs text-muted-foreground">{history.date}</span></div><div className="mt-1 text-xs text-muted-foreground">{history.status}</div></div></li>)}</ol></div>
-          {selected.status === '待打款' && user?.role !== 'finance' && <p className="rounded-lg bg-[#f5f7f6] px-4 py-3 text-sm text-muted-foreground">审批已完成，需由财务在线下银行付款后登记结果。</p>}
+          {selected.status === '待打款' && user?.role !== 'finance' && user?.role !== 'admin' && <p className="rounded-lg bg-[#f5f7f6] px-4 py-3 text-sm text-muted-foreground">审批已完成，需由财务在线下银行付款后登记结果。</p>}
           <DialogFooter className="border-t border-border pt-4 sm:justify-between"><div>{canDelete(selected) && <Button type="button" variant="outline" onClick={() => { setDeleting(selected); setSelected(null) }} className="h-11 border-rose-200 text-rose-700">删除报销单</Button>}</div><div className="flex flex-col-reverse gap-2 sm:flex-row">{canReject(selected) && <Button type="button" variant="outline" onClick={() => { setReason(''); setRejecting(selected); setSelected(null) }} className="h-11 border-rose-200 text-rose-700">驳回补资料</Button>}{actionFor(selected) && <Button type="button" onClick={() => advance(selected)} className="h-11">{actionFor(selected)}</Button>}</div></DialogFooter>
         </>}
       </DialogContent>

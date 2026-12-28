@@ -9,7 +9,7 @@ import { useFinance } from '@/hooks/useFinanceData'
 import { currentMonth, downloadCsv, money, monthLabel, reimbursementAmount, shortDate } from '@/lib/finance'
 
 export default function ReimbursementStats() {
-  const { user, roleLabel } = useAuth()
+  const { user } = useAuth()
   const { expenses, reimbursements } = useFinance()
   const [month, setMonth] = useState(currentMonth())
   const navigate = useNavigate()
@@ -45,7 +45,7 @@ export default function ReimbursementStats() {
   }
 
   return <>
-    <PageHeader title="报销统计" description={`${roleLabel}专属视图 · ${user?.name || ''}，集中核对待报销流程、未报销费用和已完成的付款登记。`}>
+    <PageHeader title="报销统计" description={`${user?.role === 'admin' ? '最高管理员' : user?.role === 'finance' ? '财务' : 'BOSS'}专属视图 · ${user?.name || ''}，集中核对待报销流程、未报销费用和已完成的付款登记。`}>
       <input aria-label="选择报销统计月份" type="month" value={month} onChange={(event) => setMonth(event.target.value)} className="h-11 rounded-lg border border-input bg-white px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring" />
       <Button type="button" variant="outline" onClick={exportStats} disabled={!monthlyReimbursements.length && !unreimbursed.length} className="h-11 bg-white"><Download />导出统计</Button>
     </PageHeader>

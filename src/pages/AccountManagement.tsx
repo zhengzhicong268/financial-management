@@ -1,0 +1,150 @@
+import { useMemo, useState } from 'react'
+import { KeyRound, Pencil, Plus, ShieldCheck, UserCheck, UserCog, UsersRound } from 'lucide-react'
+import { toast } from 'sonner'
+import { Field, PageHeader } from '@/components/shared'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { canManageAccountTarget, canViewAccountInManagement, roleLabels, useAuth, type AccountInput, type AccountUpdates } from '@/hooks/useAuth'
+import type { PublicAccount, UserRole } from '@/types'
+
+type Result = { success: boolean; message?: string }
+
+function formatAccountDate(value: string) {
+  return new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(value))
+}
+
+function CreateAccountDialog({ roles, onClose, onCreate }: { roles: UserRole[]; onClose: () => void; onCreate: (input: AccountInput) => Result }) {
+  const [form, setForm] = useState({ username: '', name: '', password: '123456', role: roles[0] || 'employee' })
+  const [error, setError] = useState('')
+
+  const submit = (event: React.FormEvent) => {
+    event.preventDefault()
+    const result = onCreate({ ...form, username: form.username.trim(), name: form.name.trim() })
+    if (!result.success) return setError(result.message || '创建失败')
+    toast.success(`账号 ${form.name.trim()} 已创建`)
+    onClose()
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader><DialogTitle className="font-display text-xl">新增账号</DialogTitle><DialogDescription>账号创建后即可用姓名和登录身份进入对应工作空间。</DialogDescription></DialogHeader>
+        <form onSubmit={submit} className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="真实姓名"><Input autoFocus required value={form.name} onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))} placeholder="例如：王小明" className="h-11" /></Field>
+            <Field label="登录账号"><Input required value={form.username} onChange={(event) => setForm((current) => ({ ...current, username: event.target.value }))} placeholder="例如：wangxiaoming" className="h-11 font-mono" /></Field>
+          </div>
+          <Field label="账号角色" hint={roles.length === 1 ? '当前身份只能创建员工账号。' : '可选择的角色由你的当前管理权限决定。'}>
+            <select aria-label="账号角色" value={form.role} onChange={(event) => setForm((current) => ({ ...current, role: event.target.value as UserRole }))} className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              {roles.map((role) => <option key={role} value={role}>{roleLabels[role]}</option>)}
+            </select>
+          </Field>
+          <Field label="初始密码" hint="至少 6 位，用户后续可由有权限的管理者重置。"><Input required type="password" minLength={6} autoComplete="new-password" value={form.password} onChange={(event) => setForm((current) => ({ ...current, password: event.target.value }))} className="h-11" /></Field>
+          {error && <p role="alert" className="rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-800">{error}</p>}
+          <DialogFooter><Button type="button" variant="outline" onClick={onClose} className="h-11">取消</Button><Button type="submit" className="h-11"><Plus />创建账号</Button></DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function EditAccountDialog({ account, roles, onClose, onUpdate }: { account: PublicAccount; roles: UserRole[]; onClose: () => void; onUpdate: (id: string, updates: AccountUpdates) => Result }) {
+  const availableRoles = roles.includes(account.role) ? roles : [account.role, ...roles]
+  const [form, setForm] = useState({ name: account.name, role: account.role, active: account.active, password: '' })
+  const [error, setError] = useState('')
+
+  const submit = (event: React.FormEvent) => {
+    event.preventDefault()
+    const result = onUpdate(account.id, { name: form.name, role: form.role, active: form.active, ...(form.password ? { password: form.password } : {}) })
+    if (!result.success) return setError(result.message || '保存失败')
+    toast.success('账号资料已更新')
+    onClose()
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader><DialogTitle className="font-display text-xl">编辑账号</DialogTitle><DialogDescription>登录账号 @{account.username} · 停用后不能继续登录，历史报销记录不受影响。</DialogDescription></DialogHeader>
+        <form onSubmit={submit} className="space-y-4">
+          <Field label="真实姓名"><Input autoFocus required value={form.name} onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))} className="h-11" /></Field>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="账号角色"><select aria-label="编辑账号角色" value={form.role} onChange={(event) => setForm((current) => ({ ...current, role: event.target.value as UserRole }))} className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">{availableRoles.map((role) => <option key={role} value={role} disabled={!roles.includes(role) && role !== account.role}>{roleLabels[role]}</option>)}</select></Field>
+            <Field label="账号状态"><select aria-label="账号状态" value={form.active ? 'active' : 'inactive'} onChange={(event) => setForm((current) => ({ ...current, active: event.target.value === 'active' }))} className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"><option value="active">启用</option><option value="inactive">停用</option></select></Field>
+          </div>
+          <Field label="重置密码（选填）" hint="留空表示保留原密码；修改后立即生效。"><div className="relative"><KeyRound className="absolute left-3 top-3.5 size-4 text-muted-foreground" /><Input type="password" minLength={form.password ? 6 : undefined} autoComplete="new-password" value={form.password} onChange={(event) => setForm((current) => ({ ...current, password: event.target.value }))} placeholder="输入新密码（至少 6 位）" className="h-11 pl-10" /></div></Field>
+          {error && <p role="alert" className="rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-800">{error}</p>}
+          <DialogFooter><Button type="button" variant="outline" onClick={onClose} className="h-11">取消</Button><Button type="submit" className="h-11">保存修改</Button></DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+export default function AccountManagement() {
+  const { user, accounts, createAccount, updateAccount, manageableRoles, roleLabel } = useAuth()
+  const [createOpen, setCreateOpen] = useState(false)
+  const [editing, setEditing] = useState<PublicAccount | null>(null)
+  const visibleAccounts = useMemo(() => accounts.filter((account) => user ? canViewAccountInManagement(user, account) : false).sort((a, b) => a.createdAt.localeCompare(b.createdAt)), [accounts, user])
+
+  if (!user) return null
+  const manageableCount = visibleAccounts.filter((account) => canManageAccountTarget(user, account)).length
+
+  return <>
+    <PageHeader title="账号管理" description={`当前由 ${user.name}（${roleLabel}）管理。账号范围与可授予角色均按当前身份限制。`}>
+      <Button type="button" onClick={() => setCreateOpen(true)} className="h-11" disabled={!manageableRoles.length}><Plus />新增账号</Button>
+    </PageHeader>
+
+    <div className="mb-6 flex gap-3 rounded-xl border border-[#dfd7c8] bg-[#faf7f1] px-4 py-3 text-sm leading-6 text-[#665845]"><ShieldCheck className="mt-1 size-4 shrink-0 text-[#9a7546]" /><p><strong className="font-medium text-[#514534]">本地开发账号体系：</strong>当前账号和演示密码保存在此浏览器 localStorage 中，只用于开发与角色验证。正式团队使用前必须迁移到服务端数据库、密码哈希和服务端权限校验。</p></div>
+
+    <section className="mb-6 grid overflow-hidden rounded-2xl border border-border bg-[#fcfdfc] sm:grid-cols-3">
+      <div className="border-b border-border p-5 sm:border-b-0 sm:border-r"><div className="flex items-center gap-2 text-xs text-muted-foreground"><UsersRound className="size-4 text-primary" />我可见的账号</div><div className="mt-2 font-mono text-2xl font-semibold text-ink">{visibleAccounts.length}</div></div>
+      <div className="border-b border-border p-5 sm:border-b-0 sm:border-r"><div className="flex items-center gap-2 text-xs text-muted-foreground"><UserCog className="size-4 text-primary" />我可直接管理的账号</div><div className="mt-2 font-mono text-2xl font-semibold text-ink">{manageableCount}</div></div>
+      <div className="p-5"><div className="flex items-center gap-2 text-xs text-muted-foreground"><UserCheck className="size-4 text-primary" />可创建的角色</div><div className="mt-2 text-base font-semibold text-ink">{manageableRoles.map((role) => roleLabels[role]).join('、')}</div></div>
+    </section>
+
+    <section className="hidden overflow-hidden rounded-2xl border border-border bg-[#fcfdfc] md:block">
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[780px] text-left text-sm">
+          <thead className="bg-[#f5f7f6] text-xs text-muted-foreground"><tr><th className="px-6 py-3 font-medium">姓名</th><th className="px-6 py-3 font-medium">登录账号</th><th className="px-6 py-3 font-medium">身份角色</th><th className="px-6 py-3 font-medium">状态</th><th className="px-6 py-3 font-medium">创建日期</th><th className="px-6 py-3 text-right font-medium">操作</th></tr></thead>
+          <tbody className="divide-y divide-border">
+            {visibleAccounts.map((account) => {
+              const canEdit = canManageAccountTarget(user, account)
+              return (
+                <tr key={account.id} className="hover:bg-[#f8faf8]">
+                  <td className="px-6 py-4"><div className="flex items-center gap-3"><span className="flex size-9 items-center justify-center rounded-full bg-[#e7f0ea] font-medium text-primary">{account.name.slice(0, 1)}</span><span className="font-medium text-ink">{account.name}{account.id === user.id && <span className="ml-2 text-xs font-normal text-muted-foreground">（我）</span>}</span></div></td>
+                  <td className="px-6 py-4 font-mono text-muted-foreground">{account.username}</td>
+                  <td className="px-6 py-4"><span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${account.role === 'admin' ? 'bg-[#153c2e] text-white' : account.role === 'boss' ? 'bg-[#f5ebe5] text-[#8d4f33]' : 'bg-[#edf3ef] text-primary'}`}>{roleLabels[account.role]}</span></td>
+                  <td className="px-6 py-4"><span className={`inline-flex items-center gap-1.5 text-xs ${account.active ? 'text-primary' : 'text-rose-700'}`}><span className={`size-1.5 rounded-full ${account.active ? 'bg-primary' : 'bg-rose-600'}`} />{account.active ? '启用中' : '已停用'}</span></td>
+                  <td className="px-6 py-4 text-xs text-muted-foreground">{formatAccountDate(account.createdAt)}</td>
+                  <td className="px-6 py-4 text-right">{canEdit ? <Button type="button" variant="outline" size="sm" onClick={() => setEditing(account)} className="h-10"><Pencil />编辑</Button> : <span className="text-xs text-muted-foreground">{account.id === user.id ? '当前账号' : '只读'}</span>}</td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section className="space-y-3 md:hidden" aria-label="账号卡片列表">
+      {visibleAccounts.map((account) => {
+        const canEdit = canManageAccountTarget(user, account)
+        return (
+          <article key={account.id} className="rounded-2xl border border-border bg-[#fcfdfc] p-4">
+            <div className="flex items-start justify-between gap-3"><div className="flex min-w-0 items-center gap-3"><span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-[#e7f0ea] font-medium text-primary">{account.name.slice(0, 1)}</span><div className="min-w-0"><h2 className="truncate font-sans text-sm font-semibold text-ink">{account.name}{account.id === user.id && <span className="ml-1 text-xs font-normal text-muted-foreground">（我）</span>}</h2><p className="mt-0.5 break-all font-mono text-xs text-muted-foreground">@{account.username}</p></div></div><span className={`shrink-0 text-xs ${account.active ? 'text-primary' : 'text-rose-700'}`}>{account.active ? '启用中' : '已停用'}</span></div>
+            <div className="mt-4 flex items-center justify-between gap-3 border-t border-border pt-3"><div><span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-medium ${account.role === 'admin' ? 'bg-[#153c2e] text-white' : account.role === 'boss' ? 'bg-[#f5ebe5] text-[#8d4f33]' : 'bg-[#edf3ef] text-primary'}`}>{roleLabels[account.role]}</span><span className="ml-2 text-xs text-muted-foreground">{formatAccountDate(account.createdAt)}</span></div>{canEdit ? <Button type="button" variant="outline" onClick={() => setEditing(account)} className="h-11"><Pencil />编辑</Button> : <span className="text-xs text-muted-foreground">{account.id === user.id ? '当前账号' : '只读'}</span>}</div>
+          </article>
+        )
+      })}
+    </section>
+
+    <section className="mt-6 grid gap-4 lg:grid-cols-3">
+      <div className={`rounded-2xl border p-5 ${user.role === 'hr' ? 'border-[#9fc4ac] bg-[#f3f8f4]' : 'border-border bg-[#fcfdfc]'}`}><div className="text-sm font-semibold text-ink">人事的管理范围</div><p className="mt-2 text-sm leading-6 text-muted-foreground">查看并维护员工账号，可修改员工姓名、密码和启停状态；不能创建或修改 BOSS、财务、人事及 admin 账号。</p></div>
+      <div className={`rounded-2xl border p-5 ${user.role === 'boss' ? 'border-[#9fc4ac] bg-[#f3f8f4]' : 'border-border bg-[#fcfdfc]'}`}><div className="text-sm font-semibold text-ink">BOSS 的管理范围</div><p className="mt-2 text-sm leading-6 text-muted-foreground">维护员工、财务和人事账号；不能修改其他 BOSS 或 admin。报销审批与账号管理相互独立。</p></div>
+      <div className={`rounded-2xl border p-5 ${user.role === 'admin' ? 'border-[#9fc4ac] bg-[#f3f8f4]' : 'border-border bg-[#fcfdfc]'}`}><div className="text-sm font-semibold text-ink">admin 最高管理员</div><p className="mt-2 text-sm leading-6 text-muted-foreground">管理全部角色与账号，并拥有审批、统计和打款登记权限。系统始终保留至少一个启用中的 admin。</p></div>
+    </section>
+
+    {createOpen && <CreateAccountDialog roles={manageableRoles} onClose={() => setCreateOpen(false)} onCreate={createAccount} />}
+    {editing && <EditAccountDialog account={editing} roles={manageableRoles} onClose={() => setEditing(null)} onUpdate={updateAccount} />}
+  </>
+}

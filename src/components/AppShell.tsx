@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router'
-import { Bell, Building2, ChartColumnIncreasing, ChevronDown, ChevronRight, CircleDollarSign, FileText, LayoutDashboard, LogOut, Menu, ReceiptText, Search, Settings2, UserRound, WalletCards, X } from 'lucide-react'
+import { Bell, Building2, ChartColumnIncreasing, ChevronDown, ChevronRight, CircleDollarSign, FileText, LayoutDashboard, LogOut, Menu, ReceiptText, Search, Settings2, UserRound, UsersRound, WalletCards, X } from 'lucide-react'
 import { BrandMark } from '@/components/shared'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -16,13 +16,14 @@ const navigation = [
   { to: '/reimbursements', label: '报销管理', icon: ReceiptText },
   { to: '/reimbursement-stats', label: '报销统计', icon: ChartColumnIncreasing, managerOnly: true },
   { to: '/reports', label: '报表分析', icon: CircleDollarSign },
+  { to: '/accounts', label: '账号管理', icon: UsersRound, managementOnly: true },
   { to: '/settings', label: '设置与规划', icon: Settings2 },
 ]
 
 export default function AppShell() {
   const { invoices, expenses, reimbursements, settings } = useFinance()
-  const { user, roleLabel, logout, canViewReimbursementStats } = useAuth()
-  const navItems = navigation.filter((item) => !item.managerOnly || canViewReimbursementStats)
+  const { user, roleLabel, logout, canViewReimbursementStats, canManageAccounts } = useAuth()
+  const navItems = navigation.filter((item) => (!item.managerOnly || canViewReimbursementStats) && (!item.managementOnly || canManageAccounts))
   const [mobileOpen, setMobileOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [noticesOpen, setNoticesOpen] = useState(false)

@@ -1,6 +1,6 @@
 export type InvoiceStatus = '未报销' | '报销中' | '已报销'
 export type ReimbursementStatus = '待提交' | '审批中' | '待打款' | '已报销' | '已驳回'
-export type UserRole = 'employee' | 'finance' | 'boss'
+export type UserRole = 'employee' | 'finance' | 'boss' | 'hr' | 'admin'
 
 export interface AuthUser {
   id: string
@@ -8,6 +8,14 @@ export interface AuthUser {
   name: string
   role: UserRole
 }
+
+export interface ManagedAccount extends AuthUser {
+  password: string
+  active: boolean
+  createdAt: string
+}
+
+export type PublicAccount = Omit<ManagedAccount, 'password'>
 
 export interface PaymentDetails {
   paymentDate: string
