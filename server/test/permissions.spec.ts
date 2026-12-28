@@ -1,0 +1,58 @@
+import { describe, expect, it } from 'vitest'
+import {
+  canAccessExpense,
+  canAccessInvoice,
+  canApproveReimbursement,
+  canManageAccountTarget,
+  canRegisterOfflinePayment,
+  canViewAccount,
+  expenseOwnerScope,
+  manageableRolesFor,
+  type RoleActor,
+} from '../src/common/permissions'
+
+const actor = (role: RoleActor['role'], userId = 'u-1'): RoleActor => ({ userId, companyId: 'c-1', role })
+
+describe('服务端角色权限与数据范围', () => {
+  it('按人事、BOSS、admin 的限制返回可管理角色', () => {
+    expect(manageableRolesFor(actor('employee'))).toEqual([])
+    expect(manageableRolesFor(actor('finance'))).toEqual([])
+    expect(manageableRolesFor(actor('hr'))).toEqual(['employee'])
+    expect(manageableRolesFor(actor('boss'))).toEqual(['employee', 'finance', 'hr'])
+    expect(manageableRolesFor(actor('admin'))).toEqual(['employee', 'finance', 'hr', 'boss', 'admin'])
+  })
+
+  it('人事、BOSS 与 admin 的账号可见和可修改范围不同', () => {
+    const adminTarget = { userId: 'u-admin', role: 'admin' as const }
+    expect(canViewAccount(actor('boss'), adminTarget)).toBe(false)
+    expect(canManageAccountTarget(actor('boss'), adminTarget)).toBe(false)
+    expect(canViewAccount(actor('hr'), { userId: 'u-boss', role: 'boss' })).toBe(false)
+    expect(canViewAccount(actor('hr'), { userId: 'u-1', role: 'hr' })).toBe(true)
+    expect(canManageAccountTarget(actor('hr'), { userId: 'u-1', role: 'hr' })).toBe(false)
+    expect(canManageAccountTarget(actor('admin'), adminTarget)).toBe(true)
+  })
+
+  it('员工和人事只能查询归属自己的费用，其他公司一律不可访问', () => {
+    expect(expenseOwnerScope(actor('employee'))).toEqual({ ownerUserId: 'u-1' })
+    expect(expenseOwnerScope(actor('finance'))).toEqual({})
+    expect(canAccessExpense(actor('employee'), { companyId: 'c-1', ownerUserId: 'u-2' })).toBe(false)
+    expect(canAccessExpense(actor('employee'), { companyId: 'c-1', ownerUserId: 'u-1' })).toBe(true)
+    expect(canAccessExpense(actor('finance'), { companyId: 'c-1', ownerUserId: 'u-2' })).toBe(true)
+    expect(canAccessExpense(actor('finance'), { companyId: 'c-2', ownerUserId: 'u-1' })).toBe(false)
+  })
+
+  it('员工只能读取自己上传或关联自己费用的发票', () => {
+    expect(canAccessInvoice(actor('employee'), { companyId: 'c-1', createdById: 'u-2', expenseOwnerIds: [] })).toBe(false)
+    expect(canAccessInvoice(actor('employee'), { companyId: 'c-1', createdById: 'u-2', expenseOwnerIds: ['u-1'] })).toBe(true)
+    expect(canAccessInvoice(actor('boss'), { companyId: 'c-2', createdById: 'u-1', expenseOwnerIds: ['u-1'] })).toBe(false)
+  })
+
+  it('当前无银行 API：允许财务/BOSS 审批，但只有财务登记线下打款，admin 两者都不能直接执行', () => {
+    expect(canApproveReimbursement(actor('finance'))).toBe(true)
+    expect(canApproveReimbursement(actor('boss'))).toBe(true)
+    expect(canApproveReimbursement(actor('admin'))).toBe(false)
+    expect(canRegisterOfflinePayment(actor('finance'))).toBe(true)
+    expect(canRegisterOfflinePayment(actor('boss'))).toBe(false)
+    expect(canRegisterOfflinePayment(actor('admin'))).toBe(false)
+  })
+})

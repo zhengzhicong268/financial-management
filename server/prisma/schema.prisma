@@ -1,0 +1,388 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum RoleCode {
+  EMPLOYEE
+  FINANCE
+  BOSS
+  HR
+  ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  DISABLED
+}
+
+enum MembershipStatus {
+  ACTIVE
+  SUSPENDED
+  LEFT
+}
+
+enum InvoiceSource {
+  PDF_TEXT
+  PDF_OCR
+  IMAGE_OCR
+  XML
+  MANUAL
+  LEGACY_IMPORT
+}
+
+enum ReimbursementStatus {
+  DRAFT
+  PENDING_APPROVAL
+  PENDING_PAYMENT
+  REIMBURSED
+  REJECTED
+  CANCELLED
+}
+
+enum RepairType {
+  DUPLICATE_INVOICE
+  DUPLICATE_EXPENSE
+  EXPENSE_OWNERSHIP
+  PAYMENT_REGISTRATION_ERROR
+  OTHER_LEDGER_ERROR
+}
+
+enum RepairStatus {
+  PENDING_REVIEW
+  APPROVED
+  REJECTED
+  EXECUTED
+  CANCELLED
+}
+
+model Company {
+  id                  String   @id @default(uuid()) @db.Uuid
+  name                String
+  taxId               String?
+  currency            String   @default("CNY")
+  timezone            String   @default("Asia/Shanghai")
+  monthlyBudgetCents  BigInt   @default(0)
+  reminderEnabled     Boolean  @default(true)
+  status              String   @default("active")
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  memberships         Membership[]
+  invoices            Invoice[]
+  expenses            Expense[]
+  reimbursements      Reimbursement[]
+  attachments         Attachment[]
+  auditLogs           AuditLog[]
+  idempotencyKeys     IdempotencyKey[]
+  repairCases         DataRepairCase[]
+
+  @@map("companies")
+}
+
+model User {
+  id                  String       @id @default(uuid()) @db.Uuid
+  usernameNormalized  String       @unique
+  passwordHash        String
+  displayName         String
+  status              UserStatus   @default(ACTIVE)
+  passwordChangedAt   DateTime     @default(now())
+  failedLoginCount    Int          @default(0)
+  lockedUntil         DateTime?
+  lastLoginAt         DateTime?
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
+
+  memberships         Membership[]
+  sessions            AuthSession[]
+
+  @@map("users")
+}
+
+model Membership {
+  id          String           @id @default(uuid()) @db.Uuid
+  userId      String           @db.Uuid
+  companyId   String           @db.Uuid
+  role        RoleCode
+  status      MembershipStatus @default(ACTIVE)
+  joinedAt    DateTime         @default(now())
+  leftAt      DateTime?
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  user        User             @relation(fields: [userId], references: [id], onDelete: Restrict)
+  company     Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  sessions    AuthSession[]
+
+  @@unique([companyId, userId])
+  @@index([companyId, role, status])
+  @@map("memberships")
+}
+
+model AuthSession {
+  id            String      @id @default(uuid()) @db.Uuid
+  userId        String      @db.Uuid
+  membershipId  String      @db.Uuid
+  tokenHash     String      @unique
+  csrfTokenHash String
+  expiresAt     DateTime
+  lastSeenAt    DateTime    @default(now())
+  revokedAt     DateTime?
+  createdIp     String?
+  userAgent     String?
+  createdAt     DateTime    @default(now())
+
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  membership    Membership  @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@index([expiresAt])
+  @@map("auth_sessions")
+}
+
+model Invoice {
+  id               String        @id @default(uuid()) @db.Uuid
+  companyId        String        @db.Uuid
+  invoiceNumber    String
+  invoiceCode      String        @default("")
+  invoiceDate      DateTime      @db.Date
+  invoiceType      String
+  buyerName        String
+  buyerTaxId       String        @default("")
+  sellerName       String
+  sellerTaxId      String        @default("")
+  amountCents      BigInt
+  taxAmountCents   BigInt        @default(0)
+  currency         String        @default("CNY")
+  category         String        @default("其他")
+  notes            String        @default("")
+  source           InvoiceSource
+  createdById      String        @db.Uuid
+  version          Int           @default(1)
+  deletedAt        DateTime?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  company          Company       @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  attachments      InvoiceAttachment[]
+  expenses         Expense[]
+
+  @@index([companyId, invoiceDate])
+  @@index([companyId, invoiceNumber])
+  @@index([companyId, sellerTaxId])
+  @@map("invoices")
+}
+
+model Attachment {
+  id               String   @id @default(uuid()) @db.Uuid
+  companyId        String   @db.Uuid
+  sha256           String
+  byteSize         BigInt
+  mimeType         String
+  detectedMimeType String?
+  originalFilename String
+  objectBucket     String
+  objectKey        String
+  storageVersionId String?
+  scanStatus       String   @default("pending")
+  uploadStatus     String   @default("uploading")
+  uploadedById     String   @db.Uuid
+  createdAt        DateTime @default(now())
+  deletedAt        DateTime?
+
+  company          Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  invoiceLinks     InvoiceAttachment[]
+
+  @@unique([objectBucket, objectKey])
+  @@index([companyId, sha256])
+  @@map("attachments")
+}
+
+model InvoiceAttachment {
+  invoiceId    String     @db.Uuid
+  attachmentId String     @db.Uuid
+  sortOrder    Int        @default(0)
+
+  invoice      Invoice    @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  attachment   Attachment @relation(fields: [attachmentId], references: [id], onDelete: Restrict)
+
+  @@id([invoiceId, attachmentId])
+  @@map("invoice_attachments")
+}
+
+model Expense {
+  id            String          @id @default(uuid()) @db.Uuid
+  companyId     String          @db.Uuid
+  ownerUserId   String          @db.Uuid
+  createdById   String          @db.Uuid
+  expenseDate   DateTime        @db.Date
+  title         String
+  category      String
+  paymentMethod String
+  amountCents   BigInt
+  currency      String          @default("CNY")
+  vendor        String          @default("")
+  notes         String          @default("")
+  invoiceId     String?         @db.Uuid
+  version       Int             @default(1)
+  deletedAt     DateTime?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  company       Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  invoice       Invoice?        @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  items         ReimbursementItem[]
+
+  @@index([companyId, expenseDate])
+  @@index([companyId, ownerUserId, expenseDate])
+  @@index([companyId, category])
+  @@map("expenses")
+}
+
+model Reimbursement {
+  id                    String                @id @default(uuid()) @db.Uuid
+  companyId             String                @db.Uuid
+  code                  String
+  title                 String
+  applicantUserId       String                @db.Uuid
+  claimantNameSnapshot  String
+  status                ReimbursementStatus   @default(DRAFT)
+  totalAmountCents      BigInt
+  note                  String                @default("")
+  version               Int                   @default(1)
+  submittedAt           DateTime?
+  approvedAt            DateTime?
+  rejectedAt            DateTime?
+  paymentRegisteredAt   DateTime?
+  createdAt             DateTime              @default(now())
+  updatedAt             DateTime              @updatedAt
+
+  company               Company               @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  items                 ReimbursementItem[]
+  history               ReimbursementStatusHistory[]
+  paymentRegistrations  PaymentRegistration[]
+
+  @@unique([companyId, code])
+  @@index([companyId, status])
+  @@index([companyId, applicantUserId, submittedAt])
+  @@map("reimbursements")
+}
+
+model ReimbursementItem {
+  reimbursementId      String         @db.Uuid
+  expenseId            String         @db.Uuid
+  amountCentsSnapshot  BigInt
+  createdAt            DateTime       @default(now())
+  releasedAt           DateTime?
+
+  reimbursement        Reimbursement  @relation(fields: [reimbursementId], references: [id], onDelete: Restrict)
+  expense              Expense        @relation(fields: [expenseId], references: [id], onDelete: Restrict)
+
+  @@id([reimbursementId, expenseId])
+  @@index([expenseId, releasedAt])
+  @@map("reimbursement_items")
+}
+
+model ReimbursementStatusHistory {
+  id                String              @id @default(uuid()) @db.Uuid
+  reimbursementId   String              @db.Uuid
+  fromStatus        ReimbursementStatus?
+  toStatus          ReimbursementStatus
+  actorUserId       String              @db.Uuid
+  note              String              @default("")
+  requestId         String?
+  createdAt         DateTime            @default(now())
+
+  reimbursement     Reimbursement       @relation(fields: [reimbursementId], references: [id], onDelete: Restrict)
+
+  @@index([reimbursementId, createdAt])
+  @@map("reimbursement_status_history")
+}
+
+model PaymentRegistration {
+  id                   String         @id @default(uuid()) @db.Uuid
+  reimbursementId      String         @db.Uuid
+  amountCents          BigInt
+  paymentDate          DateTime      @db.Date
+  paymentMethod        String
+  transactionReference String?
+  confirmedById        String         @db.Uuid
+  confirmedAt          DateTime       @default(now())
+  idempotencyKey       String
+  note                 String         @default("")
+  voidedAt             DateTime?
+  voidedById           String?        @db.Uuid
+  voidReason           String?
+
+  reimbursement        Reimbursement  @relation(fields: [reimbursementId], references: [id], onDelete: Restrict)
+
+  @@unique([idempotencyKey])
+  @@index([reimbursementId, voidedAt])
+  @@map("payment_registrations")
+}
+
+model AuditLog {
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @db.Uuid
+  actorUserId String?  @db.Uuid
+  action      String
+  entityType  String
+  entityId    String
+  beforeJson  Json?
+  afterJson   Json?
+  requestId   String?
+  ipAddress   String?
+  createdAt   DateTime @default(now())
+
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@index([companyId, createdAt])
+  @@index([entityType, entityId])
+  @@map("audit_logs")
+}
+
+model IdempotencyKey {
+  id             String    @id @default(uuid()) @db.Uuid
+  companyId      String    @db.Uuid
+  userId         String    @db.Uuid
+  endpoint       String
+  key            String
+  requestHash    String
+  responseJson   Json?
+  createdAt      DateTime  @default(now())
+  expiresAt      DateTime
+
+  company        Company   @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, endpoint, key])
+  @@map("idempotency_keys")
+}
+
+model DataRepairCase {
+  id               String       @id @default(uuid()) @db.Uuid
+  companyId        String       @db.Uuid
+  type             RepairType
+  status           RepairStatus @default(PENDING_REVIEW)
+  targetEntityId   String
+  reason           String
+  proposedChanges  Json
+  beforeSnapshot   Json?
+  afterSnapshot    Json?
+  requestedById    String       @db.Uuid
+  reviewedById     String?      @db.Uuid
+  reviewNote       String?
+  reviewedAt       DateTime?
+  executedById     String?      @db.Uuid
+  executedAt       DateTime?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  company          Company      @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@index([companyId, status, createdAt])
+  @@map("data_repair_cases")
+}
