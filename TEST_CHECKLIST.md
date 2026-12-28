@@ -1,4 +1,6 @@
-# 明晰财务本地测试验收清单
+# 明晰财务本地测试验收清单（历史归档）
+
+> **历史文档说明**：本清单及 `ACCEPTANCE_REPORT.md` 记录的是旧版浏览器 localStorage + 密码 `123456` 原型。前端现已连接 NestJS + PostgreSQL，当前手动测试请使用 **[`MANUAL_TEST_GUIDE.md`](./MANUAL_TEST_GUIDE.md)**（账号密码统一为 `Mingxi123456`），自动化测试请使用 `npm run test:e2e`。
 
 > 适用阶段：本地开发与测试（非正式开源发布、非生产账务环境）  
 > 建议每次较大功能改动后执行完整流程；日常小改可只执行对应角色章节与冒烟测试。

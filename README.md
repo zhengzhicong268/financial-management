@@ -4,7 +4,7 @@
 
 明晰财务是一款面向个人、自由职业者和小微团队的发票与费用管理应用原型，目标是逐步成长为**手机与 PC 双端可用、数据可自主掌控、能够持续协作的成熟开源财务管理应用**。
 
-当前版本使用浏览器本地存储完成核心业务闭环，适合产品体验、界面演示和功能验证；它还不是可直接承载真实多人账务或银行资金操作的生产系统。
+当前版本已完成 **React 前端 + NestJS 后端 + PostgreSQL 数据库** 的本机联调：登录、账号权限、发票字段、费用、报销审批与线下打款登记均已保存到真实数据库，并在服务端强制权限隔离；原始发票文件对象存储、公网 HTTPS 部署与银行 API 尚未接入，仍不适合直接作为正式生产账务系统。
 
 > **当前阶段：本地开发与测试。** 暂不进行公开开源发布，也不通过添加 `LICENSE` 文件授权外部人员使用、复制或分发当前代码。项目成熟后再评估公开范围和许可文本。
 
@@ -52,20 +52,20 @@
 - 提供月度总览、近六个月趋势、类别与供应商分析、报销人汇总。
 - 支持全局搜索、CSV 导出和 JSON 备份恢复。
 
-### 本地登录与角色
+### 数据库登录与角色
 
-- 登录后右上角显示当前账号姓名，新建报销单默认使用登录人姓名。
-- 提供员工、财务、BOSS、人事、admin 五种演示身份。
-- 员工可创建和提交报销；财务、BOSS 与 admin 可审批；财务与 admin 可以登记打款。
-- 财务、BOSS 与 admin 可查看「报销统计」，包含待报销、未报销、待打款、已报销和合计（这里的 admin 是当前本地原型开发模式；新后端的生产规则见下文）。
+- 账号保存在 PostgreSQL，密码使用 Argon2id 哈希；登录采用 HttpOnly Cookie 会话与 CSRF 校验，刷新页面不掉线。
+- 登录后右上角显示当前账号真实姓名，新建报销单的报销人由服务端取当前登录人快照。
+- 员工与 BOSS 可提交报销；财务、BOSS 可审批；**只有财务角色可以登记线下打款**。
+- 财务、BOSS（及只读监督视角的 admin）可查看「报销统计」，包含待报销、未报销、待打款、已报销和合计。
 - 人事、BOSS 与 admin 可进入「账号管理」，但可查看、创建和修改的账号范围不同。
 - 账号采用停用保留记录的方式，不直接删除；不能在此页面修改自己的角色或停用自己，系统会保留至少一个启用中的 admin。
 
 ### 已确认的权限、自审批与负数发票决策
 
-- **员工数据范围**：正式后端中，员工只能查询自己创建或归属自己的费用、发票和报销；这一规则将在服务端强制，不依赖前端隐藏。
+- **员工数据范围**：员工（及人事的个人账务视图）只能查询自己归属的费用、关联自己的发票和自己的报销单；已在服务端 SQL 查询层强制，不依赖前端隐藏。
 - **生产 admin 职责**：生产环境 admin 只负责系统与账号管理，不直接执行普通报销审批或打款。遇到重复入账或数据错误时，admin 可提交「数据修正工单」，由财务或 BOSS 复核，后续再由专用、留痕的事务执行器处理。当前 `server/` 骨架已实现工单创建与复核接口，**实际修改账务的执行器尚未实现**。
-- **自审批说明**：由于当前没有接入真实银联、银行或支付 API，打款只是线下人工付款后的结果登记，所以当前不强制禁止财务或 BOSS 审批自己提交的报销。系统仍需记录审批人、操作历史与审计日志。未来接入真实资金 API 前，必须重新评估并实施职责分离。当前本地原型中 admin 仍可用于开发测试，后端生产规则以 `server/` 为准。
+- **自审批说明**：由于当前没有接入真实银联、银行或支付 API，打款只是线下人工付款后的结果登记，所以当前不强制禁止财务或 BOSS 审批自己提交的报销。系统仍需记录审批人、操作历史与审计日志。未来接入真实资金 API 前，必须重新评估并实施职责分离。前后端业务写入均已按后端生产规则执行：admin 可查看台账但录入、审批和打款会被服务端拒绝。
 - **负数发票暂不纳入**：现阶段不支持红字负数发票入账；本地界面拒绝非正金额，后端初始迁移通过 SQL CHECK 约束保证发票与费用金额为正数。后续如支持，需要单独设计税额、退货冲销和报销口径。
 
 ### 线下打款登记
@@ -87,172 +87,144 @@
 - **样式与组件**：Tailwind CSS、Radix UI、shadcn/ui、Lucide Icons
 - **图表**：Recharts
 - **票据处理**：PDF.js、Tesseract.js、DOMParser
-- **数据存储**：当前为浏览器 `localStorage`
+- **后端与存储**：NestJS 11 + Fastify、Prisma 6、PostgreSQL 16（Docker 运行）、Argon2id；OCR 识别仍在浏览器本地完成（PDF.js / Tesseract.js / DOMParser）
 
 ## 快速开始
 
 ### 环境要求
 
-- Node.js 20.19 及以上，或 22.12 及以上版本
-- npm 10 及以上版本（也可使用满足依赖要求的其他兼容版本）
-- 推荐使用最新版 Chrome、Edge 或 Firefox
+- Node.js 20.19+ / 22.12+（开发机 Node 24 也已实测）与 npm 10+
+- Docker Desktop（本机已安装在 `E:\Docker\Docker`，数据目录 `E:\Docker\WslData`）
+- 推荐 Chrome、Edge 或 Firefox
 
-### 从仓库启动
+### 本机一键启动（推荐用于手动测试）
+
+已在本机完成 Docker、PostgreSQL 容器、数据库迁移和种子数据的部署时，直接双击：
+
+- `start-mingxi.bat`：自动启动数据库、迁移/种子检查，并分别打开后端窗口（`3000` 端口）与前端窗口（`5173` 端口）。
+- 浏览器打开 `http://localhost:5173`，测试密码统一为 `Mingxi123456`。
+- `stop-mingxi.bat`：停止本项目后端与前端进程（保留数据库容器与数据）。
+
+详细手动测试步骤和初始金额参照见 **[《手动自测指南》](./MANUAL_TEST_GUIDE.md)**。
+
+### 从零手动启动（换机器或排查时）
 
 ```bash
-git clone git@gitee.com:earth-swimming-sharks/financial-management.git
-cd financial-management
+# 1. 启动数据库（PostgreSQL 16，仅映射 127.0.0.1:5432）
+cd server
+docker compose up -d postgres
+
+# 2. 创建 .env（默认连接 mingxi_dev），执行迁移与种子
+cp .env.example .env   # Windows PowerShell: Copy-Item .env.example .env
+# 编辑 .env，将 BOOTSTRAP_ADMIN_TOKEN 改为至少 32 位随机字符串
+# 如果数据库容器刚初始化还没有 mingxi_dev 库：
+docker exec mingxi-postgres-dev createdb -U mingxi mingxi_dev
+npx prisma migrate deploy
+npm run seed:dev
+
+# 3. 构建并启动后端 API（默认 127.0.0.1:3000）
+npm ci
+npm run build
+npm run start
+```
+
+再另开一个终端启动前端：
+
+```bash
 npm ci
 npm run dev
 ```
 
-启动成功后，终端会显示本地访问地址，Vite 默认通常为 `http://localhost:5173`。开发服务已配置 `--host 0.0.0.0`，同一局域网中的设备也可尝试通过电脑的局域网 IP 访问；防火墙和网络环境可能影响访问。
-
-如果只需要临时指定端口：
-
-```bash
-npm run dev -- --host 127.0.0.1 --port 5173
-```
-
-### 生产构建与本地预览
-
-```bash
-npm run build
-npm run preview
-```
-
-生产文件输出到 `dist/`。若部署到 Nginx、对象存储或其他静态网站服务，需要将未命中的前端路由回退到 `index.html`，否则刷新 `/invoices` 等地址可能出现 404。
+Vite 开发端口为 **5173**，已配置 `/api` 代理到 `http://127.0.0.1:3000`（`changeOrigin: false`），Cookie 同域生效；Vite 已带 `--host 0.0.0.0`，同一局域网手机可通过电脑局域网 IP 的 `5173` 端口访问。
 
 ### 常用命令
 
 | 命令 | 作用 |
 | --- | --- |
-| `npm run dev` | 启动开发服务器并支持热更新 |
-| `npm run build` | 执行 TypeScript 检查并生成生产构建 |
-| `npm run preview` | 在本地预览生产构建 |
-| `npm run lint` | 执行 ESLint 代码检查 |
+| `npm run dev` | 启动前端开发服务器（5173，`/api` 代理到 3000） |
+| `npm run build` | 前端 TypeScript 检查与生产构建 |
+| `npm run lint` | 根目录 ESLint（含前端脚本，后端独立检查） |
+| `npm run test:e2e` | 一键执行一次性测试库 + 后端(3001) + HTTP 冒烟(45 项) + 浏览器 E2E(13 组)，自动清理临时库 |
+| `server/` 下 `npm test` | 后端单元测试（权限、CSRF、密码、报销状态机与金额校验） |
+| `server/` 下 `npm run test:db` | 后端真实 PostgreSQL 集成测试（约束、状态同步、隔离与防重） |
 
-## 演示账号
+## 本地测试账号
 
-所有演示账号密码均为 `123456`：
+以下账号由 `server/scripts/seed-dev.mjs` 写入数据库（密码均为 **`Mingxi123456`**，至少 12 位；旧版演示密码 `123456` 已不再适用）：
 
 | 身份 | 姓名 | 登录账号 | 主要权限 |
 | --- | --- | --- | --- |
-| 员工 | 林知夏 | `employee` | 创建费用与报销、提交和整理自己的报销 |
-| 财务 | 周予安 | `finance` | 审批、报销统计、线下打款登记 |
-| BOSS | 陈明远 | `boss` | 审批、报销统计、维护员工/财务/人事账号 |
-| 人事 | 顾清岚 | `hr` | 维护员工账号，不处理报销审批和统计 |
-| admin 最高管理员 | 开发管理员 | `admin` | 管理全部账号与角色，并拥有审批、统计和打款登记权限 |
+| 员工 | 林知夏 | `employee` | 查看/录入自己的发票、费用与报销，提交与整理自己的报销 |
+| 财务 | 周予安 | `finance` | 全公司台账、审批、报销统计、**唯一登记线下打款的角色** |
+| BOSS | 陈明远 | `boss` | 审批、报销统计、维护员工/财务/人事账号；不可登记打款 |
+| 人事 | 顾清岚 | `hruser` | 维护员工账号与本人信息，不处理报销审批与统计 |
+| admin 最高管理员 | 开发管理员 | `admin` | 管理全部角色与账号；可查看台账与统计，但不直接录入发票、审批或打款 |
 
-这些账号只用于本地体验身份与权限流程，不是服务端安全认证。正式部署时不能使用这组固定账号和明文演示密码。
+> 若未运行 `seed:dev` 而是手工 `bootstrap` 空库，初始只会有一个 `admin` 账号（初始化密码在调用 bootstrap 时指定，至少 12 位）。数据库是空的，不预置任何密码。
 
 ### 账号管理规则
 
 | 管理者 | 可见范围 | 可新增或修改的角色 | 限制 |
 | --- | --- | --- | --- |
-| 人事 | 员工账号和本人 | 员工 | 不可查看 BOSS、财务或 admin 账号详情，不可调整非员工角色 |
+| 人事 | 员工账号和本人 | 员工 | 不可查看/修改 BOSS、财务或 admin |
 | BOSS | 除 admin 外的账号 | 员工、财务、人事 | 不可创建、修改其他 BOSS 或 admin |
-| admin | 全部账号 | 员工、财务、人事、BOSS、admin | 方便开发调试与最高权限验证，但仍保留最后一个 admin 的保护 |
+| admin | 全部账号 | 员工、财务、人事、BOSS、admin | 始终保留至少一个启用中的 admin（数据库事务锁保护） |
 
-账号管理支持新增、修改姓名、调整允许范围内的角色、重置密码、停用和重新启用。密码不会显示在列表中，但当前本地实现会在浏览器中明文保存账号数据，因此不要填写你在其他网站使用的真实密码。
+- 登录账号要求字母开头、3～32 位字母数字点下划线短横线；密码最少 **12 位**，Argon2id 哈希入库，列表不返回密码。
+- 角色调整、停用账号或重置密码后，目标用户已有会话会被撤销；个人改密也会撤销其他会话。
 
 ## 数据与文件说明
 
-- 业务数据保存在当前浏览器的 `localStorage`，键名为 `mingxi-finance-v1`。
-- 本地登录身份保存在 `mingxi-current-user-v1`。
-- 本地账号列表（含开发演示密码）保存在 `mingxi-accounts-v1`；清理浏览器数据会将其恢复为内置演示账号。
-- 清理浏览器数据、更换浏览器或更换设备后，不会自动获得原来的数据。
-- 原始发票附件当前只在本地识别，保存的是提取后的业务字段和文件信息，不包含持久保存的原始附件文件。
-- JSON 备份与恢复可辅助迁移台账，但不能替代正式数据库和附件备份。
-- 图片 OCR 首次使用通常需要联网下载 Tesseract.js 对应的语言模型；模型下载受网络状况影响。
-- OCR 结果可能受图片清晰度、旋转角度、印章遮挡和版式影响，保存前务必人工核对。
+- 业务数据保存在 PostgreSQL 的 **`mingxi_dev`** 数据库（由 Docker 卷 `mingxi_pgdata` 持久化，容器/电脑重启后不丢）。
+- 前端不再读写 `mingxi-finance-v1` 作为台账来源；首次加载会自动清理旧原型遗留的 `mingxi-current-user-v1` 和 `mingxi-accounts-v1` 明文账号存储。
+- 登录会话是不透明 token，以哈希存数据库，浏览器只持有 HttpOnly Cookie；CSRF token 存于当前标签页 `sessionStorage`。
+- 原始发票附件（PDF/图片本体）**仍未持久上传到服务器**：当前保存的是 OCR/解析并确认后的票面字段、文件名字段与识别原文。跨浏览器/手机登录后共享字段数据，但不能下载原附件。
+- 设置页「下载 JSON 备份」只导出当前可见数据副本，不再支持用 JSON 覆盖数据库；误操作处理走数据修正工单设计。
+- 图片 OCR 首次使用通常需联网下载 Tesseract.js 语言模型；OCR 结果不等于税务验真，保存前需人工核对。
 
-## 后端骨架与数据库（开发中）
+## 后端架构与当前实现边界
 
-仓库已新增 `server/`（NestJS + Fastify + Prisma + PostgreSQL），详细启动步骤和 API 测试见 [`server/README.md`](./server/README.md)。
+后端位于 `server/`（NestJS + Fastify + Prisma + PostgreSQL），详细接口说明见 [`server/README.md`](./server/README.md)。
 
-当前后端已实现认证会话、CSRF 防护、分级账号接口、服务端角色/数据范围规则、最后 admin 事务保护和数据修正工单（创建与财务/BOSS 复核）。全业务数据库表及初始迁移已经提供，**但发票、费用、报销、统计与附件的 HTTP 接口尚未实现，当前 React 前端仍使用本地数据版本，尚未切换到后端**。
+**已实现并联通前端**：
+- 认证会话、一次性 bootstrap、CSRF 防护、Argon2id 密码、会话撤销；
+- 分级账号 CRUD、最后 admin 事务锁、服务端角色与数据范围权限；
+- 企业设置读写、发票 CRUD（软删除、重复票号提示）、费用 CRUD（归属人隔离）；
+- 报销单创建（只能含报销人本人费用）、提交、审批、驳回释放、线下打款登记、作废释放，报销统计接口与前端五卡片；
+- 数据库层正金额 CHECK、单报销单有效打款唯一索引、同一费用有效报销明细唯一索引；事务行锁与审计日志。
 
-本地数据库使用 `server/docker-compose.yml`（PostgreSQL 16），首次管理员密码后端要求至少 12 位。前端旧演示密码 `123456` 仅属于本地 localStorage 版本，不能用于后端登录。
+**尚未实现（不要当成已有功能测试）**：
+- 数据修正工单的前端页面与**实际改账执行器**（当前接口只能提单与复核，不改账）；
+- 原始发票文件对象存储上传、附件预览下载、病毒扫描、服务端 OCR Worker；
+- 公网 HTTPS 部署、登录限流（Redis）、消息推送、定时备份恢复演练；负数/红字发票仍不支持。
 
-本机环境已安装并实测：Docker Desktop 位于 `E:\Docker\Docker`（WSL 数据目录 `E:\Docker\WslData`），开发数据库容器 `mingxi-postgres-dev` 运行于 `127.0.0.1:5432`。2026-12-29 实测通过：Prisma 初始迁移部署、类型检查与构建、11 项单元测试、2 项真实 PostgreSQL 约束集成测试、15 项真实 HTTP 冒烟断言（含一次性初始化、CSRF、账号权限范围与修正工单复核）。若拉取镜像遇到 Docker Hub 超时，镜像代理导入方法见 [`server/README.md`](./server/README.md)。
+本机环境实测信息：Docker Desktop 位于 `E:\Docker\Docker`（Engine `29.10.2`、Compose `5.8.1`，WSL 数据目录 `E:\Docker\WslData`），开发容器 `mingxi-postgres-dev` 运行 PostgreSQL 16 并映射 `127.0.0.1:5432`。2026-12-29 实测通过：两次迁移部署、类型检查与构建、20 项后端单元测试、4 项真实 PostgreSQL 集成测试、45 项真实 HTTP 账务冒烟断言和 13 组 Playwright 浏览器端到端场景。若拉取镜像遇到 Docker Hub 超时，镜像代理导入方法见 [`server/README.md`](./server/README.md)。
 
 ## 测试与质量检查
 
-完整的分角色手工验收步骤、预期权限矩阵、数据重置方法、通过标准和缺陷模板见：[《本地测试验收清单》](./TEST_CHECKLIST.md)。最近一轮执行结果见：[《本地验收报告》](./ACCEPTANCE_REPORT.md)。
+### 1. 手动自测（推荐你现在做）
 
-基础检查：
+直接看 **[《手动自测指南》](./MANUAL_TEST_GUIDE.md)**：包含一键启停、5 个本地账号密码、初始五张统计卡片的精确金额、8 组按步骤点击的验收场景（含手机局域网访问），以及缺陷反馈模板。
+
+历史文档 [`TEST_CHECKLIST.md`](./TEST_CHECKLIST.md) 与 [`ACCEPTANCE_REPORT.md`](./ACCEPTANCE_REPORT.md) 对应旧版浏览器 localStorage / `123456` 原型，仅作归档参考；对应的 `scripts/verify.mjs`、`verify-auth.mjs`、`verify-accounts.mjs`、`acceptance-extended.mjs` 已停用保护。
+
+### 2. 自动化测试
+
+确保 Docker 容器 `mingxi-postgres-dev` 正在运行，在仓库根目录执行：
 
 ```bash
 npm run lint
 npm run build
+npm run test:e2e
 ```
 
-项目提供两组 Playwright 脚本，脚本默认使用 Windows 本机 Chrome 路径；其他环境可通过 `CHROME_PATH` 指定浏览器可执行文件。两个脚本分别使用独立端口，请在执行前启动对应的生产预览服务。
+`npm run test:e2e` 会在 PostgreSQL 容器中创建一次性 `mingxi_e2e_*` 数据库并执行迁移，在本机 `3001` 启动测试后端、`5174` 启动测试前端代理，依次运行：
+1. `server/scripts/smoke-ledger.mjs`：真实 HTTP 冒烟（45 项断言：bootstrap 与登录、CSRF/权限、正负金额与税号校验、员工隔离、报销全链路、防重复打款与防重复入单、驳回释放、admin 只读、企业设置权限）；
+2. `scripts/verify-backend-ui.mjs`：Playwright 浏览器端到端（13 组场景：真实姓名、刷新保持会话、手工录票自动关联费用、报销状态回写、员工并行上下文隔离、BOSS 审批不可打款、财务登记打款后统计精确增加、admin 建号与业务录入被拒提示、无浏览器运行期异常）。
 
-### 跨角色与打款验证
+测试完成后脚本会自动关闭测试子进程并删除一次性测试库，不触碰 `mingxi_dev` 开发数据。Windows 默认使用 `C:\Program Files\Google\Chrome\Application\chrome.exe`，其他环境可用 `CHROME_PATH` 指定浏览器路径。
 
-```bash
-npm run build
-npm run preview -- --host 127.0.0.1 --port 4173
-```
-
-另开一个终端运行：
-
-```bash
-CHROME_PATH="/path/to/chrome" node scripts/verify-auth.mjs
-```
-
-Windows PowerShell 可这样设置环境变量：
-
-```powershell
-$env:CHROME_PATH = "C:\Program Files\Google\Chrome\Application\chrome.exe"
-node scripts/verify-auth.mjs
-```
-
-该脚本覆盖登录与错误密码、用户姓名、角色权限、五项报销统计、线下打款登记、刷新持久化及移动端布局。
-
-### 账号管理验证
-
-```bash
-npm run preview -- --host 127.0.0.1 --port 4174
-```
-
-另开一个终端运行：
-
-```bash
-CHROME_PATH="/path/to/chrome" node scripts/verify-accounts.mjs
-```
-
-该脚本覆盖 admin 创建账号、BOSS 与人事的可见和可编辑范围、密码重置、停用后禁止登录、财务路由拦截、新 admin 的报销权限，以及移动端账号卡片操作。
-
-### 完整票据功能验证
-
-```bash
-npm run preview -- --host 127.0.0.1 --port 7101
-```
-
-另开一个终端运行：
-
-```bash
-CHROME_PATH="/path/to/chrome" node scripts/verify.mjs
-```
-
-该脚本还会执行 XML、PDF 文字层和图片 OCR 实测，图片 OCR 可能需要较长时间。上述脚本都要求浏览器能够访问对应预览地址。
-
-### 扩展业务验收
-
-```bash
-npm run preview -- --host 127.0.0.1 --port 4173
-```
-
-另开一个终端运行：
-
-```bash
-CHROME_PATH="/path/to/chrome" node scripts/acceptance-extended.mjs
-```
-
-该脚本包含 14 组扩展场景，覆盖费用 CRUD、重复票、超大小限制、驳回回写、统计草稿、备份恢复、关闭并重启浏览器后的持久化、32 个尺寸与页面组合，以及 OCR 金额回归。
+后端细粒度测试在 `server/` 目录运行：`npm test`（单元测试）、`npm run test:db`（真实数据库集成测试）、`npm run typecheck && npm run build`。
 
 ## 项目结构
 
@@ -262,12 +234,12 @@ CHROME_PATH="/path/to/chrome" node scripts/acceptance-extended.mjs
 ├── scripts/                    # Playwright 验证与 Python 准确率评估脚本
 ├── docs/                       # 测试方案、后端与数据库规划文档
 ├── test-data/                  # 样本清单与空白模板（真实票据不提交）
-├── server/                     # NestJS 后端骨架、Prisma schema、迁移与服务端测试
+├── server/                     # NestJS 后端 API、Prisma schema、迁移、种子与测试脚本
 ├── src/
 │   ├── components/             # 应用外壳、上传及业务弹窗、通用 UI 组件
 │   ├── data/                   # 演示数据
-│   ├── hooks/                  # 财务数据与本地身份状态管理
-│   ├── lib/                    # OCR、金额与状态处理等工具函数
+│   ├── hooks/                  # 对接后端 API 的认证会话与账务状态管理
+│   ├── lib/                    # 后端 API 客户端（CSRF/会话）、OCR 与财务工具函数
 │   ├── pages/                  # 登录、总览、发票、费用、报销、统计、报表和设置页面
 │   ├── types/                  # TypeScript 业务类型
 │   ├── App.tsx                 # 路由、身份守卫和页面加载
@@ -286,12 +258,12 @@ CHROME_PATH="/path/to/chrome" node scripts/acceptance-extended.mjs
 
 ## 当前边界与使用提醒
 
-- **不是正式多人云端系统**：没有服务端数据库、云端账号和跨设备同步，员工数据目前也没有做到服务端级别的行级隔离。
-- **本地权限不是安全边界**：隐藏菜单和路由守卫用于产品演示，不能被当作真实的安全授权；所有权限必须在未来服务端再次校验。
+- **仍属本地/内网测试环境**：后端与数据库已在本机跑通，但未做公网 HTTPS、限流、自动备份与容灾部署，不建议直接对外公网开放或承载正式财务结算。
+- **权限由服务端强制，但密码强度与账号分发仍需人工管理**：本地预置的 `Mingxi123456` 仅用于本机测试，分享局域网前请修改密码。
 - **OCR 不等于发票验真**：软件不会自动确认发票真伪、税务状态或作废情况。
 - **打款不等于银行付款**：系统只登记线下结果，不连接银行、不扣款、不掌握网银密码或 UKey。
-- **原始附件未持久保存**：正式归档前必须自行保存原始发票文件。
-- **不建议直接用于真实账务结算**：在服务端认证、权限隔离、备份恢复、审计与数据安全完成前，请只使用测试数据。
+- **原始附件未持久保存**：跨设备能共享票面字段，但不能下载原文件；正式归档前必须自行保存原始发票文件。
+- **生产 admin 与自审批规则**：admin 在服务端不写业务台账（可查看），财务/BOSS 未接资金 API 前允许自审批，详见决策章节。
 
 ## 项目展望
 

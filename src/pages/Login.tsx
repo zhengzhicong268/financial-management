@@ -4,27 +4,30 @@ import { ArrowRight, CheckCircle2, Eye, EyeOff, FileCheck2, LockKeyhole, ShieldC
 import { BrandMark, Field } from '@/components/shared'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { demoAccounts, roleLabels, useAuth } from '@/hooks/useAuth'
+import { localDevAccounts, roleLabels, useAuth } from '@/hooks/useAuth'
 
 export default function Login() {
   const { login } = useAuth()
   const navigate = useNavigate()
   const [username, setUsername] = useState('finance')
-  const [password, setPassword] = useState('123456')
+  const [password, setPassword] = useState('Mingxi123456')
   const [showPassword, setShowPassword] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
 
-  const submit = (event: React.FormEvent) => {
+  const submit = async (event: React.FormEvent) => {
     event.preventDefault()
-    const result = login(username, password)
+    setSubmitting(true)
+    const result = await login(username, password)
+    setSubmitting(false)
     if (!result.success) return setError(result.message || '登录失败，请重试。')
     setError('')
     navigate('/', { replace: true })
   }
 
-  const chooseAccount = (account: string) => {
+  const chooseAccount = (account: string, presetPassword: string) => {
     setUsername(account)
-    setPassword('123456')
+    setPassword(presetPassword)
     setError('')
   }
 
@@ -43,10 +46,10 @@ export default function Login() {
             <span className="flex items-center gap-2"><CheckCircle2 className="size-4 text-[#a8d5b9]" />按身份进入工作空间</span>
             <span className="flex items-center gap-2"><CheckCircle2 className="size-4 text-[#a8d5b9]" />财务与 BOSS 专属统计</span>
             <span className="flex items-center gap-2"><CheckCircle2 className="size-4 text-[#a8d5b9]" />报销处理过程完整留痕</span>
-            <span className="flex items-center gap-2"><CheckCircle2 className="size-4 text-[#a8d5b9]" />本地数据自动保存</span>
+            <span className="flex items-center gap-2"><CheckCircle2 className="size-4 text-[#a8d5b9]" />PostgreSQL 实时保存</span>
           </div>
         </div>
-        <p className="text-xs leading-5 text-[#9fb9aa]">当前为本地功能原型，尚未接入云端账号、银行支付或税务验真服务。</p>
+        <p className="text-xs leading-5 text-[#9fb9aa]">当前为本地数据库联调环境，尚未接入公网云部署、银行支付或税务验真服务。</p>
         <div aria-hidden="true" className="pointer-events-none absolute -bottom-36 -right-28 size-96 rounded-full border border-white/[0.06]" />
         <div aria-hidden="true" className="pointer-events-none absolute -bottom-20 -right-12 size-72 rounded-full border border-white/[0.06]" />
       </section>
@@ -59,14 +62,14 @@ export default function Login() {
             <Field label="登录账号"><div className="relative"><UserRound className="absolute left-3.5 top-3.5 size-4 text-muted-foreground" /><Input autoComplete="username" required value={username} onChange={(event) => setUsername(event.target.value)} className="h-12 bg-white pl-10" placeholder="请输入登录账号" /></div></Field>
             <Field label="登录密码"><div className="relative"><LockKeyhole className="absolute left-3.5 top-3.5 size-4 text-muted-foreground" /><Input autoComplete="current-password" required type={showPassword ? 'text' : 'password'} value={password} onChange={(event) => setPassword(event.target.value)} className="h-12 bg-white pl-10 pr-12" placeholder="请输入登录密码" /><button type="button" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? '隐藏密码' : '显示密码'} className="absolute right-1 top-1 flex size-10 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}</button></div></Field>
             {error && <p role="alert" className="rounded-lg bg-rose-50 px-4 py-3 text-sm leading-5 text-rose-800">{error}</p>}
-            <Button type="submit" className="h-12 w-full">登录工作空间<ArrowRight /></Button>
+            <Button type="submit" disabled={submitting} className="h-12 w-full">{submitting ? '正在登录…' : '登录工作空间'}<ArrowRight /></Button>
           </form>
 
-          <div className="my-7 flex items-center gap-3"><span className="h-px flex-1 bg-border" /><span className="text-xs text-muted-foreground">选择演示身份，自动填入账号</span><span className="h-px flex-1 bg-border" /></div>
+          <div className="my-7 flex items-center gap-3"><span className="h-px flex-1 bg-border" /><span className="text-xs text-muted-foreground">选择本地数据库测试身份，自动填入账号密码</span><span className="h-px flex-1 bg-border" /></div>
           <div className="space-y-2">
-            {demoAccounts.map((account) => <button type="button" key={account.id} onClick={() => chooseAccount(account.username)} className={`flex min-h-[68px] w-full cursor-pointer items-center gap-3 rounded-xl border px-4 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${username === account.username ? 'border-[#9fc4ac] bg-[#edf4ef]' : 'border-border bg-[#fcfdfc] hover:bg-accent'}`}><span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#dfece4] font-display text-sm font-semibold text-primary">{account.name.slice(0, 1)}</span><span className="min-w-0 flex-1"><span className="block text-sm font-medium text-ink">{account.name}<span className="ml-2 text-xs font-normal text-primary">{roleLabels[account.role]}</span></span><span className="mt-1 block text-xs text-muted-foreground">{account.description}</span></span><span className="shrink-0 font-mono text-xs text-muted-foreground">{account.username}</span></button>)}
+            {localDevAccounts.map((account) => <button type="button" key={account.id} onClick={() => chooseAccount(account.username, account.password)} className={`flex min-h-[68px] w-full cursor-pointer items-center gap-3 rounded-xl border px-4 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${username === account.username ? 'border-[#9fc4ac] bg-[#edf4ef]' : 'border-border bg-[#fcfdfc] hover:bg-accent'}`}><span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#dfece4] font-display text-sm font-semibold text-primary">{account.name.slice(0, 1)}</span><span className="min-w-0 flex-1"><span className="block text-sm font-medium text-ink">{account.name}<span className="ml-2 text-xs font-normal text-primary">{roleLabels[account.role]}</span></span><span className="mt-1 block text-xs text-muted-foreground">{account.description}</span></span><span className="shrink-0 font-mono text-xs text-muted-foreground">{account.username}</span></button>)}
           </div>
-          <p className="mt-5 flex gap-2 text-xs leading-5 text-muted-foreground"><ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" />演示密码统一为 123456。本地登录仅用于体验权限流程，正式多人使用时需接入服务端认证与数据隔离。</p>
+          <p className="mt-5 flex gap-2 text-xs leading-5 text-muted-foreground"><ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" />本地数据库测试密码统一为 Mingxi123456（至少 12 位）。账号保存在 PostgreSQL 并使用 Argon2id 哈希加密，登录后由服务端强制校验权限与数据范围。</p>
         </div>
       </section>
     </main>

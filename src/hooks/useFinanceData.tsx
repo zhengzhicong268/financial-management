@@ -1,161 +1,186 @@
 /* eslint-disable react-refresh/only-export-components */
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { seedData } from '@/data/seed'
-import { invoiceKey, nextStatus, uid } from '@/lib/finance'
-import type { CompanySettings, Expense, FinanceData, Invoice, PaymentDetails, Reimbursement, ReimbursementStatus } from '@/types'
-
-const STORAGE_KEY = 'mingxi-finance-v1'
-const LEGACY_STORAGE_KEY = 'chengchuan-finance-v1'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { apiRequest } from '@/lib/api'
+import { useAuth } from '@/hooks/useAuth'
+import type { CompanySettings, Expense, FinanceData, Invoice, PaymentDetails, Reimbursement } from '@/types'
 
 type NewInvoice = Omit<Invoice, 'id' | 'status' | 'createdAt' | 'reimbursementId'>
 type NewExpense = Omit<Expense, 'id' | 'createdAt' | 'reimbursementId'>
 type NewReimbursement = Pick<Reimbursement, 'title' | 'claimant' | 'submitDate' | 'expenseIds' | 'invoiceIds' | 'note'>
 
+const defaultSettings: CompanySettings = {
+  companyName: '',
+  taxId: '',
+  monthlyBudget: 0,
+  reimburserName: '',
+  reminderEnabled: true,
+}
+
+function emptyData(): FinanceData {
+  return { invoices: [], expenses: [], reimbursements: [], settings: { ...defaultSettings } }
+}
+
 interface FinanceContextValue extends FinanceData {
-  addInvoice: (invoice: NewInvoice) => { invoice: Invoice; duplicate: boolean }
-  updateInvoice: (id: string, updates: Partial<Invoice>) => void
-  deleteInvoice: (id: string) => void
-  addExpense: (expense: NewExpense) => void
-  updateExpense: (id: string, updates: Partial<Expense>) => void
-  deleteExpense: (id: string) => void
-  addReimbursement: (item: NewReimbursement) => Reimbursement
-  advanceReimbursement: (id: string) => void
-  recordPayment: (id: string, payment: PaymentDetails) => void
-  rejectReimbursement: (id: string, reason: string) => void
-  deleteReimbursement: (id: string) => void
-  saveSettings: (settings: CompanySettings) => void
-  resetDemo: () => void
-  importData: (data: FinanceData) => boolean
+  loading: boolean
+  refresh: () => Promise<void>
+  addInvoice: (invoice: NewInvoice) => Promise<{ invoice: Invoice; duplicate: boolean }>
+  updateInvoice: (id: string, updates: Partial<Invoice>) => Promise<void>
+  deleteInvoice: (id: string) => Promise<void>
+  addExpense: (expense: NewExpense) => Promise<Expense>
+  updateExpense: (id: string, updates: Partial<Expense>) => Promise<void>
+  deleteExpense: (id: string) => Promise<void>
+  addReimbursement: (item: NewReimbursement) => Promise<Reimbursement>
+  advanceReimbursement: (id: string) => Promise<void>
+  recordPayment: (id: string, payment: PaymentDetails) => Promise<void>
+  rejectReimbursement: (id: string, reason: string) => Promise<void>
+  deleteReimbursement: (id: string) => Promise<void>
+  saveSettings: (settings: CompanySettings) => Promise<void>
 }
 
 const FinanceContext = createContext<FinanceContextValue | null>(null)
 
-function loadData(): FinanceData {
-  try {
-    const saved = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY)
-    if (saved) return { ...seedData, ...JSON.parse(saved) }
-  } catch {
-    // A fresh demo remains available when local storage is unavailable.
-  }
-  return structuredClone(seedData)
+function toInvoicePayload(input: Partial<Invoice>) {
+  const payload: Record<string, unknown> = {}
+  if (input.number !== undefined) payload.number = input.number
+  if (input.code !== undefined) payload.code = input.code
+  if (input.date !== undefined) payload.date = input.date
+  if (input.type !== undefined) payload.type = input.type
+  if (input.buyerName !== undefined) payload.buyerName = input.buyerName
+  if (input.buyerTaxId !== undefined) payload.buyerTaxId = input.buyerTaxId
+  if (input.sellerName !== undefined) payload.sellerName = input.sellerName
+  if (input.sellerTaxId !== undefined) payload.sellerTaxId = input.sellerTaxId
+  if (input.amount !== undefined) payload.amount = Number(input.amount)
+  if (input.taxAmount !== undefined) payload.taxAmount = Number(input.taxAmount)
+  if (input.category !== undefined) payload.category = input.category
+  if (input.notes !== undefined) payload.notes = input.notes
+  if (input.fileName !== undefined) payload.fileName = input.fileName
+  if (input.rawText !== undefined) payload.rawText = input.rawText
+  if (input.source !== undefined) payload.source = input.source
+  return payload
 }
 
 export function FinanceProvider({ children }: { children: ReactNode }) {
-  const [data, setData] = useState<FinanceData>(loadData)
+  const { user } = useAuth()
+  const [data, setData] = useState<FinanceData>(emptyData)
+  const [loadedForUserId, setLoadedForUserId] = useState<string | null>(null)
+  const seqRef = useRef(0)
+
+  const fetchAll = useCallback(async (targetUserId: string) => {
+    const seq = ++seqRef.current
+    const [settings, invoices, expenses, reimbursements] = await Promise.all([
+      apiRequest<CompanySettings>('/company/settings'),
+      apiRequest<Invoice[]>('/invoices'),
+      apiRequest<Expense[]>('/expenses'),
+      apiRequest<Reimbursement[]>('/reimbursements'),
+    ])
+    if (seq === seqRef.current) {
+      setData({ settings, invoices, expenses, reimbursements })
+      setLoadedForUserId(targetUserId)
+    }
+  }, [])
 
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(data))
-    } catch {
-      // The app continues in memory if storage is full or blocked.
+    if (!user) {
+      seqRef.current += 1
+      return
     }
-  }, [data])
+    let alive = true
+    void Promise.resolve().then(() => fetchAll(user.id).catch(() => { if (alive) setLoadedForUserId(user.id) }))
+    return () => { alive = false }
+  }, [user, fetchAll])
 
-  const addInvoice = useCallback((input: NewInvoice) => {
-    const duplicate = data.invoices.some((invoice) => invoiceKey(invoice) === invoiceKey(input) && input.number)
-    const invoice: Invoice = { ...input, id: uid('inv'), status: '未报销', createdAt: new Date().toISOString() }
-    setData((current) => ({ ...current, invoices: [invoice, ...current.invoices] }))
-    return { invoice, duplicate }
-  }, [data.invoices])
+  const refresh = useCallback(async () => {
+    if (!user) return
+    await fetchAll(user.id)
+  }, [user, fetchAll])
 
-  const updateInvoice = useCallback((id: string, updates: Partial<Invoice>) => {
-    setData((current) => ({ ...current, invoices: current.invoices.map((item) => item.id === id ? { ...item, ...updates } : item) }))
-  }, [])
+  const loading = Boolean(user) && loadedForUserId !== user?.id
+  const visibleData = user && loadedForUserId === user.id ? data : emptyData()
 
-  const deleteInvoice = useCallback((id: string) => {
-    setData((current) => ({
-      ...current,
-      invoices: current.invoices.filter((item) => item.id !== id),
-      expenses: current.expenses.map((item) => item.invoiceId === id ? { ...item, invoiceId: undefined } : item),
-      reimbursements: current.reimbursements.map((item) => ({ ...item, invoiceIds: item.invoiceIds.filter((invoiceId) => invoiceId !== id) })),
+  const runAndRefresh = useCallback(async (fn: () => Promise<unknown>) => {
+    const result = await fn()
+    await refresh()
+    return result
+  }, [refresh])
+
+  const addInvoice = useCallback((input: NewInvoice) => runAndRefresh(() => apiRequest<{ invoice: Invoice; duplicate: boolean }>('/invoices', {
+    method: 'POST',
+    body: toInvoicePayload(input),
+  })) as Promise<{ invoice: Invoice; duplicate: boolean }>, [runAndRefresh])
+
+  const updateInvoice = useCallback(async (id: string, updates: Partial<Invoice>) => {
+    await runAndRefresh(() => apiRequest(`/invoices/${id}`, { method: 'PATCH', body: toInvoicePayload(updates) }))
+  }, [runAndRefresh])
+
+  const deleteInvoice = useCallback(async (id: string) => {
+    await runAndRefresh(() => apiRequest(`/invoices/${id}`, { method: 'DELETE' }))
+  }, [runAndRefresh])
+
+  const addExpense = useCallback((input: NewExpense) => runAndRefresh(() => apiRequest<Expense>('/expenses', {
+    method: 'POST',
+    body: {
+      date: input.date, title: input.title, amount: Number(input.amount), category: input.category,
+      paymentMethod: input.paymentMethod, vendor: input.vendor || '', invoiceId: input.invoiceId || null, notes: input.notes || '',
+    },
+  })) as Promise<Expense>, [runAndRefresh])
+
+  const updateExpense = useCallback(async (id: string, updates: Partial<Expense>) => {
+    const body: Record<string, unknown> = {}
+    if (updates.date !== undefined) body.date = updates.date
+    if (updates.title !== undefined) body.title = updates.title
+    if (updates.amount !== undefined) body.amount = Number(updates.amount)
+    if (updates.category !== undefined) body.category = updates.category
+    if (updates.paymentMethod !== undefined) body.paymentMethod = updates.paymentMethod
+    if (updates.vendor !== undefined) body.vendor = updates.vendor
+    if (updates.notes !== undefined) body.notes = updates.notes
+    if (updates.invoiceId !== undefined) body.invoiceId = updates.invoiceId || null
+    await runAndRefresh(() => apiRequest(`/expenses/${id}`, { method: 'PATCH', body }))
+  }, [runAndRefresh])
+
+  const deleteExpense = useCallback(async (id: string) => {
+    await runAndRefresh(() => apiRequest(`/expenses/${id}`, { method: 'DELETE' }))
+  }, [runAndRefresh])
+
+  const addReimbursement = useCallback((input: NewReimbursement) => runAndRefresh(() => apiRequest<Reimbursement>('/reimbursements', {
+    method: 'POST',
+    body: { title: input.title, expenseIds: input.expenseIds, note: input.note || '' },
+  })) as Promise<Reimbursement>, [runAndRefresh])
+
+  const advanceReimbursement = useCallback(async (id: string) => {
+    await runAndRefresh(() => apiRequest(`/reimbursements/${id}/advance`, { method: 'POST' }))
+  }, [runAndRefresh])
+
+  const recordPayment = useCallback(async (id: string, payment: PaymentDetails) => {
+    await runAndRefresh(() => apiRequest(`/reimbursements/${id}/payment`, {
+      method: 'POST',
+      body: { paymentDate: payment.paymentDate, paymentMethod: payment.paymentMethod, transactionReference: payment.transactionReference || '' },
     }))
-  }, [])
+  }, [runAndRefresh])
 
-  const addExpense = useCallback((input: NewExpense) => {
-    const expense: Expense = { ...input, id: uid('exp'), createdAt: new Date().toISOString() }
-    setData((current) => ({ ...current, expenses: [expense, ...current.expenses] }))
-  }, [])
+  const rejectReimbursement = useCallback(async (id: string, reason: string) => {
+    await runAndRefresh(() => apiRequest(`/reimbursements/${id}/reject`, { method: 'POST', body: { reason } }))
+  }, [runAndRefresh])
 
-  const updateExpense = useCallback((id: string, updates: Partial<Expense>) => {
-    setData((current) => ({ ...current, expenses: current.expenses.map((item) => item.id === id ? { ...item, ...updates } : item) }))
-  }, [])
+  const deleteReimbursement = useCallback(async (id: string) => {
+    await runAndRefresh(() => apiRequest(`/reimbursements/${id}`, { method: 'DELETE' }))
+  }, [runAndRefresh])
 
-  const deleteExpense = useCallback((id: string) => {
-    setData((current) => ({
-      ...current,
-      expenses: current.expenses.filter((item) => item.id !== id),
-      reimbursements: current.reimbursements.map((item) => ({ ...item, expenseIds: item.expenseIds.filter((expenseId) => expenseId !== id) })),
+  const saveSettings = useCallback(async (settings: CompanySettings) => {
+    await runAndRefresh(() => apiRequest('/company/settings', {
+      method: 'PATCH',
+      body: {
+        companyName: settings.companyName, taxId: settings.taxId || '',
+        monthlyBudget: Number(settings.monthlyBudget || 0), reminderEnabled: settings.reminderEnabled,
+      },
     }))
-  }, [])
+  }, [runAndRefresh])
 
-  const addReimbursement = useCallback((input: NewReimbursement) => {
-    const item: Reimbursement = {
-      ...input,
-      id: uid('r'),
-      status: '待提交',
-      history: [{ status: '待提交', date: new Date().toISOString().slice(0, 10), note: '创建报销单' }],
-      createdAt: new Date().toISOString(),
-    }
-    setData((current) => ({
-      ...current,
-      reimbursements: [item, ...current.reimbursements],
-      invoices: current.invoices.map((invoice) => item.invoiceIds.includes(invoice.id) ? { ...invoice, reimbursementId: item.id, status: '报销中' } : invoice),
-      expenses: current.expenses.map((expense) => item.expenseIds.includes(expense.id) ? { ...expense, reimbursementId: item.id } : expense),
-    }))
-    return item
-  }, [])
-
-  const changeStatus = useCallback((id: string, status: ReimbursementStatus, note: string, payment?: PaymentDetails) => {
-    setData((current) => {
-      const target = current.reimbursements.find((item) => item.id === id)
-      if (!target) return current
-      return {
-        ...current,
-        reimbursements: current.reimbursements.map((item) => item.id === id ? { ...item, status, payment: payment || item.payment, history: [...item.history, { status, date: new Date().toISOString().slice(0, 10), note }] } : item),
-        invoices: current.invoices.map((invoice) => target.invoiceIds.includes(invoice.id) ? { ...invoice, status: status === '已报销' ? '已报销' : status === '已驳回' ? '未报销' : '报销中', reimbursementId: status === '已驳回' ? undefined : id } : invoice),
-        expenses: current.expenses.map((expense) => target.expenseIds.includes(expense.id) ? { ...expense, reimbursementId: status === '已驳回' ? undefined : id } : expense),
-      }
-    })
-  }, [])
-
-  const advanceReimbursement = useCallback((id: string) => {
-    const target = data.reimbursements.find((item) => item.id === id)
-    if (!target || target.status === '待打款') return
-    const status = nextStatus(target.status)
-    if (status) changeStatus(id, status, status === '审批中' ? '提交审批' : status === '待打款' ? '审批通过，等待线下付款' : '重新整理报销单')
-  }, [changeStatus, data.reimbursements])
-
-  const recordPayment = useCallback((id: string, payment: PaymentDetails) => {
-    const reference = payment.transactionReference ? `，流水号 ${payment.transactionReference}` : ''
-    changeStatus(id, '已报销', `${payment.confirmedBy} 登记线下已打款（${payment.paymentMethod}${reference}）`, payment)
-  }, [changeStatus])
-
-  const rejectReimbursement = useCallback((id: string, reason: string) => {
-    changeStatus(id, '已驳回', reason || '资料需要补充')
-  }, [changeStatus])
-
-  const deleteReimbursement = useCallback((id: string) => {
-    setData((current) => ({
-      ...current,
-      reimbursements: current.reimbursements.filter((item) => item.id !== id),
-      invoices: current.invoices.map((item) => item.reimbursementId === id ? { ...item, reimbursementId: undefined, status: '未报销' } : item),
-      expenses: current.expenses.map((item) => item.reimbursementId === id ? { ...item, reimbursementId: undefined } : item),
-    }))
-  }, [])
-
-  const saveSettings = useCallback((settings: CompanySettings) => setData((current) => ({ ...current, settings })), [])
-  const resetDemo = useCallback(() => setData(structuredClone(seedData)), [])
-  const importData = useCallback((input: FinanceData) => {
-    if (!Array.isArray(input.invoices) || !Array.isArray(input.expenses) || !Array.isArray(input.reimbursements) || !input.settings) return false
-    setData(input)
-    return true
-  }, [])
-
-  const value = useMemo(() => ({
-    ...data, addInvoice, updateInvoice, deleteInvoice, addExpense, updateExpense, deleteExpense,
-    addReimbursement, advanceReimbursement, recordPayment, rejectReimbursement, deleteReimbursement,
-    saveSettings, resetDemo, importData,
-  }), [data, addInvoice, updateInvoice, deleteInvoice, addExpense, updateExpense, deleteExpense, addReimbursement, advanceReimbursement, recordPayment, rejectReimbursement, deleteReimbursement, saveSettings, resetDemo, importData])
+  const value = useMemo<FinanceContextValue>(() => ({
+    ...visibleData, loading, refresh,
+    addInvoice, updateInvoice, deleteInvoice,
+    addExpense, updateExpense, deleteExpense,
+    addReimbursement, advanceReimbursement, recordPayment, rejectReimbursement, deleteReimbursement, saveSettings,
+  }), [visibleData, loading, refresh, addInvoice, updateInvoice, deleteInvoice, addExpense, updateExpense, deleteExpense, addReimbursement, advanceReimbursement, recordPayment, rejectReimbursement, deleteReimbursement, saveSettings])
 
   return <FinanceContext.Provider value={value}>{children}</FinanceContext.Provider>
 }

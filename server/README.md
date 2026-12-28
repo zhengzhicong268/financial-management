@@ -2,7 +2,7 @@
 
 ## 当前实现范围
 
-本目录是**后端第一阶段骨架**，连接真实的 NestJS、Prisma 和 PostgreSQL，不使用内存假数据库代替持久化。
+本目录是明晰财务后端 API，连接真实的 NestJS（Fastify）、Prisma 和 PostgreSQL；根目录 React 前端已切换为通过本服务登录和读写账务数据。
 
 ### 已实现并可运行
 
@@ -18,12 +18,19 @@
 - PostgreSQL 完整初始业务 schema：发票、附件、费用、报销明细与快照、状态历史、线下打款登记、审计、幂等键和修正工单。
 - 第一阶段只支持正数发票/费用，SQL CHECK 约束禁止 `amountCents <= 0`。
 
+- 企业设置：`GET/PATCH /api/v1/company/settings`（读取所有登录角色可用；修改限财务/BOSS/admin）。
+- 发票：`GET/POST /api/v1/invoices`、`PATCH/DELETE /api/v1/invoices/:id`（员工/人事只可见本人上传或关联本人费用的发票；admin 只读）。
+- 费用：`GET/POST /api/v1/expenses`、`PATCH/DELETE /api/v1/expenses/:id`（员工/人事只操作本人费用；已进报销单的费用禁止修改/删除，需先驳回或作废报销单）。
+- 报销：`GET/POST /api/v1/reimbursements`、`POST /api/v1/reimbursements/:id/advance|reject|payment`、`DELETE /api/v1/reimbursements/:id`（作废为软删除 `CANCELLED` 并释放明细，保留历史与审计）。
+- 报销统计接口：`GET /api/v1/reimbursements/stats?month=YYYY-MM`（返回待报销、未报销、其中待打款、已报销、合计）。
+- 并发与防重保障：报销明细部分唯一索引保证同一费用同一时间最多进入一个有效报销单；报销状态推进与打款登记使用行 `FOR UPDATE` 锁与事务；打款登记部分唯一索引防止重复有效打款；金额在事务内按费用实时汇总，不信任客户端合计。
+- 数据库新增防重复报销部分唯一索引（`reimbursement_items_one_active_per_expense`）与发票 `fileName` / `rawText` 字段。
+
 ### 尚未实现（不要误当成已完成）
 
-- 发票、费用、报销、报销统计和附件的 HTTP CRUD 接口。
-- 数据修正工单的**实际执行器**：当前只支持「创建工单」和「财务/BOSS 复核工单」，不会直接改任何发票、报销或付款记录。后续只为每种修复类型实现专用、幂等、可审计的事务执行函数。
-- 对象存储、病毒扫描和 OCR Worker。
-- 当前 React 前端切换到后端：前端仍默认使用本地版本，尚未连接 `server/`。
+- 数据修正工单的**实际执行器**：当前只支持「创建工单」和「财务/BOSS 复核工单」，不会直接改任何发票、报销或付款记录；前端也尚未提供工单操作页面。
+- 原始发票文件上传与对象存储持久化（当前前端只在浏览器解析票据并保存提取字段与文件名）、病毒扫描、服务端 OCR Worker。
+- 公网 HTTPS 反向代理部署、分布式登录限流、消息通知与自动备份。
 
 ## 已确认的产品策略
 
@@ -211,13 +218,27 @@ npm run smoke:api
 
 > 注意：同一个数据库只能 bootstrap 一次；重复跑 `smoke:api` 需换一个新建的空数据库（并相应修改 `DATABASE_URL`）。
 
+### 账务闭环测试（在一次性测试库上由根目录编排脚本自动执行）
+
+在仓库根目录运行（自动新建并清理一次性 `mingxi_e2e_*` 测试数据库，不影响开发库 `mingxi_dev`）：
+
+```bash
+cd .. # 回到仓库根目录
+node scripts/run-fullstack-e2e.mjs
+```
+
+也可在 `server/` 单独运行 `npm run smoke:ledger`（要求目标库为空库并已启动后端，`BOOTSTRAP_TOKEN` 环境变量指向初始化令牌；用固定 `finance`/`boss`/`hruser`/`employee` 账号，密码 `Mingxi123456`）。
+
+种子开发数据命令：`npm run seed:dev`（幂等，仅在公司没有费用时写入演示数据；本地预置账号为 `admin`、`boss`、`finance`、`hruser`、`employee`，默认密码 `Mingxi123456`）。
+
 ### 2026-12-29 本机实测结果
 
-- `npx prisma validate`、`npx prisma migrate deploy`：通过，初始迁移已应用到真实 PostgreSQL 16。
+- `npx prisma validate`、两次迁移 `migrate deploy`：通过，已应用到真实 PostgreSQL 16。
 - `npm run typecheck`、`npm run build`：通过。
-- `npm test`：11 项通过（数据库集成测试在非 `RUN_DB_TESTS=1` 时按设计跳过）。
-- `npm run test:db`：2 项真实数据库集成测试全部通过。
-- `npm run smoke:api`：真实启动 API 后 15 项断言全部通过（输出 `API_SMOKE_PASS checks=15`）。测试完成后临时 API 进程已停止，PostgreSQL 容器保留运行。
+- `npm test`：20 项单元测试通过（含报销状态机与正负金额/税号校验）。
+- `npm run test:db`：4 项真实 PostgreSQL 集成测试全部通过（正数约束、打款唯一、账务全链路状态同步、驳回释放与员工隔离）。
+- 全栈联调编排（`node scripts/run-fullstack-e2e.mjs`）：真实 HTTP 账务冒烟 **45 项断言全部通过**（`API_LEDGER_SMOKE_PASS checks=45`），真实 Playwright 浏览器端到端 **13 组场景全部通过**（`BACKEND_UI_E2E_PASS checks=13`）。
+- 早期骨架测试 `scripts/smoke-api.mjs`（15 项断言）也在一次性空库验证通过。
 
 ## 上线前仍需补齐
 

@@ -1,0 +1,710 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common'
+import { Prisma, type ReimbursementStatus } from '@prisma/client'
+import { randomBytes, randomUUID } from 'node:crypto'
+import { PrismaService } from '../../prisma/prisma.service'
+import type { AuthContext } from '../../common/auth.types'
+import { canAccessExpense, canAccessInvoice, canCreateBusinessRecords } from '../../common/permissions'
+import { toJsonValue } from '../../common/json'
+import {
+  centsToYuan,
+  dateOnlyString,
+  deriveExpenseReimbursementId,
+  deriveInvoiceStatus,
+  canCancelReimbursement,
+  fromDbSource,
+  isApproverRole,
+  planAdvance,
+  shanghaiDate,
+  toDbSource,
+  toFrontStatus,
+} from './ledger.rules'
+import {
+  dateToUtcMidnight,
+  yuanToCents,
+  type CreateExpenseInput,
+  type CreateInvoiceInput,
+  type CreateReimbursementInput,
+  type RecordPaymentInput,
+  type UpdateExpenseInput,
+  type UpdateInvoiceInput,
+  type UpdateSettingsInput,
+} from './ledger.schemas'
+
+type DbOrTx = PrismaService | Prisma.TransactionClient
+
+const inactiveReimbursementStatuses: ReimbursementStatus[] = ['CANCELLED', 'REJECTED']
+
+const invoiceInclude = {
+  expenses: {
+    where: { deletedAt: null },
+    select: {
+      items: {
+        where: { releasedAt: null, reimbursement: { status: { notIn: inactiveReimbursementStatuses } } },
+        select: { reimbursementId: true, reimbursement: { select: { status: true } } },
+      },
+    },
+  },
+} satisfies Prisma.InvoiceInclude
+
+const expenseInclude = {
+  items: {
+    where: { releasedAt: null, reimbursement: { status: { notIn: inactiveReimbursementStatuses } } },
+    select: { reimbursementId: true },
+    take: 1,
+  },
+} satisfies Prisma.ExpenseInclude
+
+const reimbursementInclude = {
+  items: { orderBy: { createdAt: 'asc' }, include: { expense: { select: { id: true, invoiceId: true } } } },
+  history: { orderBy: { createdAt: 'asc' } },
+  paymentRegistrations: { where: { voidedAt: null }, orderBy: { confirmedAt: 'desc' }, take: 1 },
+} satisfies Prisma.ReimbursementInclude
+
+type InvoiceWithLinks = Prisma.InvoiceGetPayload<{ include: typeof invoiceInclude }>
+type ExpenseWithItems = Prisma.ExpenseGetPayload<{ include: typeof expenseInclude }>
+type ReimbursementFull = Prisma.ReimbursementGetPayload<{ include: typeof reimbursementInclude }>
+
+function activeInvoiceLinks(invoice: InvoiceWithLinks) {
+  return invoice.expenses.flatMap((expense) =>
+    expense.items.map((item) => ({ reimbursementId: item.reimbursementId, reimbursementStatus: item.reimbursement.status })),
+  )
+}
+
+function serializeInvoice(invoice: InvoiceWithLinks) {
+  const derived = deriveInvoiceStatus(activeInvoiceLinks(invoice))
+  return {
+    id: invoice.id,
+    number: invoice.invoiceNumber,
+    code: invoice.invoiceCode,
+    date: dateOnlyString(invoice.invoiceDate),
+    type: invoice.invoiceType,
+    buyerName: invoice.buyerName,
+    buyerTaxId: invoice.buyerTaxId,
+    sellerName: invoice.sellerName,
+    sellerTaxId: invoice.sellerTaxId,
+    amount: centsToYuan(invoice.amountCents),
+    taxAmount: centsToYuan(invoice.taxAmountCents),
+    category: invoice.category,
+    status: derived.status,
+    ...(derived.reimbursementId ? { reimbursementId: derived.reimbursementId } : {}),
+    source: fromDbSource(invoice.source),
+    fileName: invoice.fileName,
+    notes: invoice.notes,
+    ...(invoice.rawText ? { rawText: invoice.rawText } : {}),
+    createdById: invoice.createdById,
+    createdAt: invoice.createdAt.toISOString(),
+  }
+}
+
+function serializeExpense(expense: ExpenseWithItems) {
+  const reimbursementId = deriveExpenseReimbursementId(expense.items)
+  return {
+    id: expense.id,
+    date: dateOnlyString(expense.expenseDate),
+    title: expense.title,
+    amount: centsToYuan(expense.amountCents),
+    category: expense.category,
+    paymentMethod: expense.paymentMethod,
+    vendor: expense.vendor,
+    ...(expense.invoiceId ? { invoiceId: expense.invoiceId } : {}),
+    ...(reimbursementId ? { reimbursementId } : {}),
+    notes: expense.notes,
+    ownerUserId: expense.ownerUserId,
+    createdAt: expense.createdAt.toISOString(),
+  }
+}
+
+function serializeReimbursement(r: ReimbursementFull, names: Map<string, string>) {
+  const history = r.history
+    .map((item) => ({ status: toFrontStatus(item.toStatus), date: shanghaiDate(item.createdAt), note: item.note }))
+    .filter((item): item is { status: NonNullable<ReturnType<typeof toFrontStatus>>; date: string; note: string } => Boolean(item.status))
+  const activePayment = r.paymentRegistrations[0]
+  const expenseIds = r.items.map((item) => item.expenseId)
+  const invoiceIds = [...new Set(r.items.map((item) => item.expense.invoiceId).filter((id): id is string => Boolean(id)))]
+  return {
+    id: r.id,
+    code: r.code,
+    title: r.title,
+    claimant: r.claimantNameSnapshot,
+    applicantUserId: r.applicantUserId,
+    submitDate: shanghaiDate(r.submittedAt || r.createdAt),
+    status: toFrontStatus(r.status) || '待提交',
+    expenseIds,
+    invoiceIds,
+    note: r.note,
+    totalAmount: centsToYuan(r.totalAmountCents),
+    history,
+    ...(activePayment
+      ? {
+          payment: {
+            paymentDate: dateOnlyString(activePayment.paymentDate),
+            paymentMethod: activePayment.paymentMethod,
+            transactionReference: activePayment.transactionReference || '',
+            confirmedBy: names.get(activePayment.confirmedById) || '财务',
+            confirmedAt: activePayment.confirmedAt.toISOString(),
+          },
+        }
+      : {}),
+    createdAt: r.createdAt.toISOString(),
+  }
+}
+
+@Injectable()
+export class LedgerService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  private requireBusinessWriter(auth: AuthContext) {
+    if (!canCreateBusinessRecords(auth)) {
+      throw new ForbiddenException({ code: 'ADMIN_LEDGER_READ_ONLY', message: '生产规则下 admin 仅管理系统与账号，请用业务角色账号录入或处理账务' })
+    }
+  }
+
+  private async audit(tx: DbOrTx, auth: AuthContext, action: string, entityType: string, entityId: string, before: unknown, after: unknown, requestId?: string) {
+    await tx.auditLog.create({
+      data: {
+        companyId: auth.companyId,
+        actorUserId: auth.userId,
+        action,
+        entityType,
+        entityId,
+        ...(before !== undefined ? { beforeJson: toJsonValue(before) } : {}),
+        ...(after !== undefined ? { afterJson: toJsonValue(after) } : {}),
+        ...(requestId ? { requestId } : {}),
+      },
+    })
+  }
+
+  private async namesMap(db: DbOrTx, ids: string[]) {
+    const map = new Map<string, string>()
+    const unique = [...new Set(ids.filter(Boolean))]
+    if (!unique.length) return map
+    const users = await db.user.findMany({ where: { id: { in: unique } }, select: { id: true, displayName: true } })
+    for (const user of users) map.set(user.id, user.displayName)
+    return map
+  }
+
+  private async serializeManyReimbursements(db: DbOrTx, items: ReimbursementFull[]) {
+    const confirmerIds = items.flatMap((r) => r.paymentRegistrations.map((p) => p.confirmedById))
+    const names = await this.namesMap(db, confirmerIds)
+    return items.map((r) => serializeReimbursement(r, names))
+  }
+
+  private async getReimbursementOrThrow(db: DbOrTx, auth: AuthContext, id: string): Promise<ReimbursementFull> {
+    const r = await db.reimbursement.findFirst({
+      where: { id, companyId: auth.companyId, status: { not: 'CANCELLED' } },
+      include: reimbursementInclude,
+    })
+    if (!r) throw new NotFoundException({ code: 'REIMBURSEMENT_NOT_FOUND', message: '报销单不存在' })
+    return r
+  }
+
+  private async lockReimbursementRow(tx: Prisma.TransactionClient, companyId: string, id: string) {
+    const rows = await tx.$queryRaw<{ id: string }[]>(
+      Prisma.sql`SELECT "id" FROM "reimbursements" WHERE "id" = ${id}::uuid AND "companyId" = ${companyId}::uuid FOR UPDATE`,
+    )
+    if (!rows.length) throw new NotFoundException({ code: 'REIMBURSEMENT_NOT_FOUND', message: '报销单不存在' })
+  }
+
+  // -------------------- 企业设置 --------------------
+
+  async getSettings(auth: AuthContext) {
+    const company = await this.prisma.company.findUniqueOrThrow({ where: { id: auth.companyId } })
+    return {
+      companyName: company.name,
+      taxId: company.taxId || '',
+      monthlyBudget: centsToYuan(company.monthlyBudgetCents),
+      reimburserName: auth.name,
+      reminderEnabled: company.reminderEnabled,
+    }
+  }
+
+  async updateSettings(auth: AuthContext, input: UpdateSettingsInput, requestId?: string) {
+    const before = await this.getSettings(auth)
+    const company = await this.prisma.company.update({
+      where: { id: auth.companyId },
+      data: {
+        name: input.companyName,
+        taxId: input.taxId ? input.taxId.toUpperCase() : null,
+        monthlyBudgetCents: yuanToCents(input.monthlyBudget),
+        reminderEnabled: input.reminderEnabled,
+      },
+    })
+    await this.audit(this.prisma, auth, 'company.settings.update', 'Company', company.id, before, {
+      companyName: company.name,
+      taxId: company.taxId || '',
+      monthlyBudget: centsToYuan(company.monthlyBudgetCents),
+      reminderEnabled: company.reminderEnabled,
+    }, requestId)
+    return {
+      companyName: company.name,
+      taxId: company.taxId || '',
+      monthlyBudget: centsToYuan(company.monthlyBudgetCents),
+      reimburserName: auth.name,
+      reminderEnabled: company.reminderEnabled,
+    }
+  }
+
+  // -------------------- 发票 --------------------
+
+  async listInvoices(auth: AuthContext) {
+    const scope = ['finance', 'boss', 'admin'].includes(auth.role)
+      ? {}
+      : { OR: [{ createdById: auth.userId }, { expenses: { some: { ownerUserId: auth.userId, deletedAt: null } } }] }
+    const rows = await this.prisma.invoice.findMany({
+      where: { companyId: auth.companyId, deletedAt: null, ...scope },
+      include: invoiceInclude,
+      orderBy: [{ invoiceDate: 'desc' }, { createdAt: 'desc' }],
+    })
+    return rows.map(serializeInvoice)
+  }
+
+  async createInvoice(auth: AuthContext, input: CreateInvoiceInput, requestId?: string) {
+    this.requireBusinessWriter(auth)
+    const code = (input.code || '').replace(/\s/g, '')
+    const number = input.number.replace(/\s/g, '')
+    const duplicateWhere = number.length === 20
+      ? { invoiceNumber: number }
+      : { invoiceCode: code, invoiceNumber: number }
+    const existing = await this.prisma.invoice.findFirst({
+      where: { companyId: auth.companyId, deletedAt: null, ...duplicateWhere },
+      select: { id: true },
+    })
+    const created = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.invoice.create({
+        data: {
+          companyId: auth.companyId,
+          invoiceNumber: number,
+          invoiceCode: code,
+          invoiceDate: dateToUtcMidnight(input.date),
+          invoiceType: input.type,
+          buyerName: input.buyerName,
+          buyerTaxId: input.buyerTaxId.toUpperCase(),
+          sellerName: input.sellerName,
+          sellerTaxId: input.sellerTaxId.toUpperCase(),
+          amountCents: yuanToCents(input.amount),
+          taxAmountCents: yuanToCents(input.taxAmount ?? 0),
+          category: input.category,
+          notes: input.notes,
+          fileName: input.fileName,
+          rawText: input.rawText ?? null,
+          source: toDbSource(input.source),
+          createdById: auth.userId,
+        },
+        include: invoiceInclude,
+      })
+      await this.audit(tx, auth, 'invoice.create', 'Invoice', row.id, undefined, { number, amount: input.amount, sellerName: input.sellerName, duplicate: Boolean(existing) }, requestId)
+      return row
+    })
+    return { invoice: serializeInvoice(created), duplicate: Boolean(existing) }
+  }
+
+  async updateInvoice(auth: AuthContext, id: string, input: UpdateInvoiceInput, requestId?: string) {
+    this.requireBusinessWriter(auth)
+    const current = await this.prisma.invoice.findFirst({ where: { id, companyId: auth.companyId, deletedAt: null }, include: invoiceInclude })
+    if (!current) throw new NotFoundException({ code: 'INVOICE_NOT_FOUND', message: '发票记录不存在' })
+    if (current.createdById !== auth.userId && !isApproverRole(auth.role)) {
+      throw new ForbiddenException({ code: 'INVOICE_SCOPE_DENIED', message: '只能修改自己上传或由财务维护的发票' })
+    }
+    if (deriveInvoiceStatus(activeInvoiceLinks(current)).reimbursementId) {
+      throw new ConflictException({ code: 'INVOICE_IN_REIMBURSEMENT', message: '发票已关联报销单，请先驳回或删除对应报销单后再修改' })
+    }
+    const updated = await this.prisma.invoice.update({
+      where: { id: current.id },
+      data: {
+        ...(input.number !== undefined ? { invoiceNumber: input.number } : {}),
+        ...(input.code !== undefined ? { invoiceCode: input.code } : {}),
+        ...(input.date !== undefined ? { invoiceDate: dateToUtcMidnight(input.date) } : {}),
+        ...(input.type !== undefined ? { invoiceType: input.type } : {}),
+        ...(input.buyerName !== undefined ? { buyerName: input.buyerName } : {}),
+        ...(input.buyerTaxId !== undefined ? { buyerTaxId: input.buyerTaxId.toUpperCase() } : {}),
+        ...(input.sellerName !== undefined ? { sellerName: input.sellerName } : {}),
+        ...(input.sellerTaxId !== undefined ? { sellerTaxId: input.sellerTaxId.toUpperCase() } : {}),
+        ...(input.amount !== undefined ? { amountCents: yuanToCents(input.amount) } : {}),
+        ...(input.taxAmount !== undefined ? { taxAmountCents: yuanToCents(input.taxAmount) } : {}),
+        ...(input.category !== undefined ? { category: input.category } : {}),
+        ...(input.notes !== undefined ? { notes: input.notes } : {}),
+        ...(input.fileName !== undefined ? { fileName: input.fileName } : {}),
+        ...(input.rawText !== undefined ? { rawText: input.rawText } : {}),
+        ...(input.source !== undefined ? { source: toDbSource(input.source) } : {}),
+        version: { increment: 1 },
+      },
+      include: invoiceInclude,
+    })
+    await this.audit(this.prisma, auth, 'invoice.update', 'Invoice', id, { amount: centsToYuan(current.amountCents), number: current.invoiceNumber }, { amount: centsToYuan(updated.amountCents), number: updated.invoiceNumber }, requestId)
+    return serializeInvoice(updated)
+  }
+
+  async deleteInvoice(auth: AuthContext, id: string, requestId?: string) {
+    this.requireBusinessWriter(auth)
+    return this.prisma.$transaction(async (tx) => {
+      const current = await tx.invoice.findFirst({ where: { id, companyId: auth.companyId, deletedAt: null }, include: invoiceInclude })
+      if (!current) throw new NotFoundException({ code: 'INVOICE_NOT_FOUND', message: '发票记录不存在' })
+      if (current.createdById !== auth.userId && !isApproverRole(auth.role)) {
+        throw new ForbiddenException({ code: 'INVOICE_SCOPE_DENIED', message: '只能删除自己上传或由财务维护的发票' })
+      }
+      if (deriveInvoiceStatus(activeInvoiceLinks(current)).reimbursementId) {
+        throw new ConflictException({ code: 'INVOICE_IN_REIMBURSEMENT', message: '发票已关联报销单，不能直接删除' })
+      }
+      await tx.expense.updateMany({ where: { invoiceId: id, companyId: auth.companyId, deletedAt: null }, data: { invoiceId: null } })
+      await tx.invoice.update({ where: { id }, data: { deletedAt: new Date(), version: { increment: 1 } } })
+      await this.audit(tx, auth, 'invoice.delete', 'Invoice', id, { number: current.invoiceNumber, amount: centsToYuan(current.amountCents) }, { deleted: true }, requestId)
+    })
+  }
+
+  // -------------------- 费用 --------------------
+
+  async listExpenses(auth: AuthContext) {
+    const ownerScope = ['employee', 'hr'].includes(auth.role) ? { ownerUserId: auth.userId } : {}
+    const rows = await this.prisma.expense.findMany({
+      where: { companyId: auth.companyId, deletedAt: null, ...ownerScope },
+      include: expenseInclude,
+      orderBy: [{ expenseDate: 'desc' }, { createdAt: 'desc' }],
+    })
+    return rows.map(serializeExpense)
+  }
+
+  private async assertInvoiceLinkAllowed(db: DbOrTx, auth: AuthContext, invoiceId?: string | null) {
+    if (!invoiceId) return
+    const invoice = await db.invoice.findFirst({ where: { id: invoiceId, companyId: auth.companyId, deletedAt: null } })
+    if (!invoice || !canAccessInvoice(auth, { companyId: invoice.companyId, createdById: invoice.createdById, expenseOwnerIds: [] })) {
+      throw new BadRequestException({ code: 'INVOICE_LINK_INVALID', message: '关联的发票不存在或你无权使用' })
+    }
+  }
+
+  async createExpense(auth: AuthContext, input: CreateExpenseInput, requestId?: string) {
+    this.requireBusinessWriter(auth)
+    const ownerUserId = input.ownerUserId && isApproverRole(auth.role) ? input.ownerUserId : auth.userId
+    if (ownerUserId !== auth.userId) {
+      const membership = await this.prisma.membership.findFirst({ where: { companyId: auth.companyId, userId: ownerUserId, status: 'ACTIVE' } })
+      if (!membership) throw new BadRequestException({ code: 'OWNER_NOT_IN_COMPANY', message: '指定费用归属人不在当前公司' })
+    }
+    await this.assertInvoiceLinkAllowed(this.prisma, auth, input.invoiceId)
+    const created = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.expense.create({
+        data: {
+          companyId: auth.companyId,
+          ownerUserId,
+          createdById: auth.userId,
+          expenseDate: dateToUtcMidnight(input.date),
+          title: input.title,
+          category: input.category,
+          paymentMethod: input.paymentMethod,
+          amountCents: yuanToCents(input.amount),
+          vendor: input.vendor,
+          notes: input.notes,
+          invoiceId: input.invoiceId || null,
+        },
+        include: expenseInclude,
+      })
+      await this.audit(tx, auth, 'expense.create', 'Expense', row.id, undefined, { title: input.title, amount: input.amount, ownerUserId }, requestId)
+      return row
+    })
+    return serializeExpense(created)
+  }
+
+  async updateExpense(auth: AuthContext, id: string, input: UpdateExpenseInput, requestId?: string) {
+    this.requireBusinessWriter(auth)
+    const current = await this.prisma.expense.findFirst({ where: { id, companyId: auth.companyId, deletedAt: null }, include: expenseInclude })
+    if (!current) throw new NotFoundException({ code: 'EXPENSE_NOT_FOUND', message: '费用记录不存在' })
+    if (!canAccessExpense(auth, current) || (current.ownerUserId !== auth.userId && !isApproverRole(auth.role))) {
+      throw new ForbiddenException({ code: 'EXPENSE_SCOPE_DENIED', message: '只能修改自己的费用记录' })
+    }
+    if (deriveExpenseReimbursementId(current.items)) {
+      throw new ConflictException({ code: 'EXPENSE_IN_REIMBURSEMENT', message: '费用已加入报销单，请先驳回或删除对应报销单后再修改' })
+    }
+    if (input.invoiceId !== undefined) await this.assertInvoiceLinkAllowed(this.prisma, auth, input.invoiceId)
+    const updated = await this.prisma.expense.update({
+      where: { id },
+      data: {
+        ...(input.date !== undefined ? { expenseDate: dateToUtcMidnight(input.date) } : {}),
+        ...(input.title !== undefined ? { title: input.title } : {}),
+        ...(input.amount !== undefined ? { amountCents: yuanToCents(input.amount) } : {}),
+        ...(input.category !== undefined ? { category: input.category } : {}),
+        ...(input.paymentMethod !== undefined ? { paymentMethod: input.paymentMethod } : {}),
+        ...(input.vendor !== undefined ? { vendor: input.vendor } : {}),
+        ...(input.notes !== undefined ? { notes: input.notes } : {}),
+        ...(input.invoiceId !== undefined ? { invoiceId: input.invoiceId || null } : {}),
+        version: { increment: 1 },
+      },
+      include: expenseInclude,
+    })
+    await this.audit(this.prisma, auth, 'expense.update', 'Expense', id, { title: current.title, amount: centsToYuan(current.amountCents) }, { title: updated.title, amount: centsToYuan(updated.amountCents) }, requestId)
+    return serializeExpense(updated)
+  }
+
+  async deleteExpense(auth: AuthContext, id: string, requestId?: string) {
+    this.requireBusinessWriter(auth)
+    const current = await this.prisma.expense.findFirst({ where: { id, companyId: auth.companyId, deletedAt: null }, include: expenseInclude })
+    if (!current) throw new NotFoundException({ code: 'EXPENSE_NOT_FOUND', message: '费用记录不存在' })
+    if (!canAccessExpense(auth, current) || (current.ownerUserId !== auth.userId && !isApproverRole(auth.role))) {
+      throw new ForbiddenException({ code: 'EXPENSE_SCOPE_DENIED', message: '只能删除自己的费用记录' })
+    }
+    if (deriveExpenseReimbursementId(current.items)) {
+      throw new ConflictException({ code: 'EXPENSE_IN_REIMBURSEMENT', message: '费用已加入报销单，请先驳回或删除对应报销单' })
+    }
+    await this.prisma.$transaction(async (tx) => {
+      await tx.expense.update({ where: { id }, data: { deletedAt: new Date(), invoiceId: null, version: { increment: 1 } } })
+      await this.audit(tx, auth, 'expense.delete', 'Expense', id, { title: current.title, amount: centsToYuan(current.amountCents) }, { deleted: true }, requestId)
+    })
+  }
+
+  // -------------------- 报销单 --------------------
+
+  async listReimbursements(auth: AuthContext) {
+    const scope = ['finance', 'boss', 'admin'].includes(auth.role) ? {} : { applicantUserId: auth.userId }
+    const rows = await this.prisma.reimbursement.findMany({
+      where: { companyId: auth.companyId, status: { not: 'CANCELLED' }, ...scope },
+      include: reimbursementInclude,
+      orderBy: [{ createdAt: 'desc' }],
+    })
+    return this.serializeManyReimbursements(this.prisma, rows)
+  }
+
+  async createReimbursement(auth: AuthContext, input: CreateReimbursementInput, requestId?: string) {
+    this.requireBusinessWriter(auth)
+    const uniqueIds = [...new Set(input.expenseIds)]
+    if (uniqueIds.length !== input.expenseIds.length) {
+      throw new BadRequestException({ code: 'DUPLICATE_EXPENSE_SELECTION', message: '选择的费用中存在重复项' })
+    }
+
+    const created = await this.prisma.$transaction(async (tx) => {
+      // 锁定所选费用行，序列化并发提交，避免同一笔费用同时进入两张报销单。
+      await tx.$queryRaw(
+        Prisma.sql`SELECT "id" FROM "expenses" WHERE "companyId" = ${auth.companyId}::uuid AND "id"::text = ANY(${uniqueIds}) ORDER BY "id" FOR UPDATE`,
+      )
+      const expenses = await tx.expense.findMany({
+        where: { id: { in: uniqueIds } },
+        include: {
+          items: {
+            where: { releasedAt: null, reimbursement: { status: { notIn: inactiveReimbursementStatuses } } },
+            select: { reimbursementId: true },
+          },
+        },
+      })
+      if (expenses.length !== uniqueIds.length || expenses.some((e) => e.companyId !== auth.companyId || e.deletedAt)) {
+        throw new BadRequestException({ code: 'EXPENSE_NOT_FOUND', message: '部分费用不存在或已删除' })
+      }
+      if (expenses.some((e) => e.ownerUserId !== auth.userId)) {
+        throw new ForbiddenException({ code: 'EXPENSE_OWNER_MISMATCH', message: '报销单只能包含报销人本人的费用；如需报销他人费用请使用该员工账号提交' })
+      }
+      if (expenses.some((e) => e.items.length > 0)) {
+        throw new ConflictException({ code: 'EXPENSE_ALREADY_REIMBURSING', message: '部分费用已在其他报销单中，不能重复加入' })
+      }
+      const totalAmountCents = expenses.reduce((sum, e) => sum + e.amountCents, 0n)
+      if (totalAmountCents <= 0n) throw new BadRequestException({ code: 'AMOUNT_NOT_POSITIVE', message: '报销金额必须大于 0' })
+
+      const day = shanghaiDate(new Date()).replace(/-/g, '')
+      const code = `BX-${day}-${randomBytes(3).toString('hex').toUpperCase()}`
+      const row = await tx.reimbursement.create({
+        data: {
+          companyId: auth.companyId,
+          code,
+          title: input.title,
+          applicantUserId: auth.userId,
+          claimantNameSnapshot: auth.name,
+          status: 'DRAFT',
+          totalAmountCents,
+          note: input.note,
+          items: {
+            create: expenses.map((e) => ({ expenseId: e.id, amountCentsSnapshot: e.amountCents })),
+          },
+          history: {
+            create: { toStatus: 'DRAFT', actorUserId: auth.userId, note: '创建报销单', requestId: requestId || null },
+          },
+        },
+        include: reimbursementInclude,
+      })
+      await this.audit(tx, auth, 'reimbursement.create', 'Reimbursement', row.id, undefined, { code, title: row.title, expenseIds: uniqueIds, totalAmountCents: totalAmountCents.toString() }, requestId)
+      return row
+    })
+    return (await this.serializeManyReimbursements(this.prisma, [created]))[0]
+  }
+
+  async advanceReimbursement(auth: AuthContext, id: string, requestId?: string) {
+    const row = await this.prisma.$transaction(async (tx) => {
+      await this.lockReimbursementRow(tx, auth.companyId, id)
+      const r = await this.getReimbursementOrThrow(tx, auth, id)
+      const decision = planAdvance(auth, r)
+      if (!decision.ok) {
+        if (decision.statusCode === 403) throw new ForbiddenException({ code: decision.code, message: decision.message })
+        throw new ConflictException({ code: decision.code, message: decision.message })
+      }
+      const { plan } = decision
+      const itemExpenseIds = [...new Set(r.items.map((item) => item.expenseId))]
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "expenses" WHERE "companyId" = ${auth.companyId}::uuid AND "id"::text = ANY(${itemExpenseIds}) ORDER BY "id" FOR UPDATE`)
+      const expenses = await tx.expense.findMany({ where: { id: { in: itemExpenseIds }, deletedAt: null } })
+
+      if (plan.kind === 'reorganize') {
+        if (expenses.length !== itemExpenseIds.length || expenses.some((e) => e.ownerUserId !== r.applicantUserId)) {
+          throw new ConflictException({ code: 'EXPENSE_UNAVAILABLE', message: '原报销单中有费用已被删除或归属已变化，请新建报销单' })
+        }
+        const occupied = await tx.reimbursementItem.findFirst({
+          where: {
+            expenseId: { in: itemExpenseIds },
+            reimbursementId: { not: r.id },
+            releasedAt: null,
+            reimbursement: { status: { notIn: inactiveReimbursementStatuses } },
+          },
+        })
+        if (occupied) {
+          throw new ConflictException({ code: 'EXPENSE_ALREADY_REIMBURSING', message: '部分费用已被其他报销单使用，无法直接重新整理，请新建报销单' })
+        }
+        await tx.reimbursementItem.updateMany({ where: { reimbursementId: r.id }, data: { releasedAt: null } })
+      }
+
+      const activeExpenseIds = expenses.map((e) => e.id)
+      if (!activeExpenseIds.length) throw new ConflictException({ code: 'EMPTY_REIMBURSEMENT', message: '报销单没有可报销费用' })
+      const totalAmountCents = expenses.reduce((sum, e) => sum + e.amountCents, 0n)
+      for (const expense of expenses) {
+        await tx.reimbursementItem.updateMany({
+          where: { reimbursementId: r.id, expenseId: expense.id },
+          data: { amountCentsSnapshot: expense.amountCents },
+        })
+      }
+
+      const now = new Date()
+      const next = await tx.reimbursement.update({
+        where: { id: r.id },
+        data: {
+          status: plan.to,
+          totalAmountCents,
+          version: { increment: 1 },
+          ...(plan.kind === 'submit' ? { submittedAt: r.submittedAt || now } : {}),
+          ...(plan.kind === 'approve' ? { approvedAt: now } : {}),
+          ...(plan.kind === 'reorganize' ? { rejectedAt: null } : {}),
+        },
+        include: reimbursementInclude,
+      })
+      await tx.reimbursementStatusHistory.create({
+        data: { reimbursementId: r.id, fromStatus: plan.from, toStatus: plan.to, actorUserId: auth.userId, note: plan.note, requestId: requestId || null },
+      })
+      await this.audit(tx, auth, `reimbursement.${plan.kind}`, 'Reimbursement', r.id, { status: r.status }, { status: next.status, totalAmountCents: totalAmountCents.toString() }, requestId)
+      return next
+    })
+    return (await this.serializeManyReimbursements(this.prisma, [row]))[0]
+  }
+
+  async rejectReimbursement(auth: AuthContext, id: string, reason: string, requestId?: string) {
+    if (!isApproverRole(auth.role)) {
+      throw new ForbiddenException({ code: 'APPROVAL_FORBIDDEN', message: '只有财务或 BOSS 可以驳回报销单' })
+    }
+    const row = await this.prisma.$transaction(async (tx) => {
+      await this.lockReimbursementRow(tx, auth.companyId, id)
+      const r = await this.getReimbursementOrThrow(tx, auth, id)
+      if (r.status !== 'PENDING_APPROVAL') {
+        throw new ConflictException({ code: 'INVALID_REJECT_STATE', message: '只有审批中的报销单可以驳回' })
+      }
+      const next = await tx.reimbursement.update({
+        where: { id: r.id },
+        data: { status: 'REJECTED', rejectedAt: new Date(), version: { increment: 1 } },
+        include: reimbursementInclude,
+      })
+      await tx.reimbursementItem.updateMany({ where: { reimbursementId: r.id }, data: { releasedAt: new Date() } })
+      await tx.reimbursementStatusHistory.create({
+        data: { reimbursementId: r.id, fromStatus: r.status, toStatus: 'REJECTED', actorUserId: auth.userId, note: `驳回补资料：${reason}`, requestId: requestId || null },
+      })
+      await this.audit(tx, auth, 'reimbursement.reject', 'Reimbursement', r.id, { status: r.status }, { status: 'REJECTED', reason }, requestId)
+      return next
+    })
+    return (await this.serializeManyReimbursements(this.prisma, [row]))[0]
+  }
+
+  async recordPayment(auth: AuthContext, id: string, input: RecordPaymentInput, idempotencyKey?: string, requestId?: string) {
+    if (auth.role !== 'finance') {
+      throw new ForbiddenException({ code: 'PAYMENT_FORBIDDEN', message: '只有财务角色可以在银行付款后登记打款结果' })
+    }
+    try {
+      const row = await this.prisma.$transaction(async (tx) => {
+        await this.lockReimbursementRow(tx, auth.companyId, id)
+        const r = await this.getReimbursementOrThrow(tx, auth, id)
+        if (r.status !== 'PENDING_PAYMENT') {
+          throw new ConflictException({ code: 'INVALID_PAYMENT_STATE', message: r.status === 'REIMBURSED' ? '该报销单已登记打款，请勿重复操作' : '只有待打款状态的报销单可以登记打款' })
+        }
+        const payment = await tx.paymentRegistration.create({
+          data: {
+            reimbursementId: r.id,
+            amountCents: r.totalAmountCents,
+            paymentDate: dateToUtcMidnight(input.paymentDate),
+            paymentMethod: input.paymentMethod,
+            transactionReference: input.transactionReference || null,
+            confirmedById: auth.userId,
+            idempotencyKey: idempotencyKey || randomUUID(),
+            note: input.note,
+          },
+        })
+        const refText = input.transactionReference ? `，流水号 ${input.transactionReference}` : ''
+        const next = await tx.reimbursement.update({
+          where: { id: r.id },
+          data: { status: 'REIMBURSED', paymentRegisteredAt: new Date(), version: { increment: 1 } },
+          include: reimbursementInclude,
+        })
+        await tx.reimbursementStatusHistory.create({
+          data: { reimbursementId: r.id, fromStatus: 'PENDING_PAYMENT', toStatus: 'REIMBURSED', actorUserId: auth.userId, note: `${auth.name} 登记线下已打款（${input.paymentMethod}${refText}）`, requestId: requestId || null },
+        })
+        await this.audit(tx, auth, 'reimbursement.payment.register', 'Reimbursement', r.id, { status: r.status }, { status: 'REIMBURSED', paymentRegistrationId: payment.id, amountCents: r.totalAmountCents.toString(), transactionReference: input.transactionReference }, requestId)
+        return next
+      })
+      return (await this.serializeManyReimbursements(this.prisma, [row]))[0]
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw new ConflictException({ code: 'DUPLICATE_PAYMENT', message: '重复打款已被数据库约束拦截：该报销单已存在有效打款登记' })
+      }
+      throw error
+    }
+  }
+
+  async deleteReimbursement(auth: AuthContext, id: string, requestId?: string) {
+    await this.prisma.$transaction(async (tx) => {
+      await this.lockReimbursementRow(tx, auth.companyId, id)
+      const r = await this.getReimbursementOrThrow(tx, auth, id)
+      const decision = canCancelReimbursement(auth, r)
+      if (!decision.ok) {
+        if (decision.statusCode === 403) throw new ForbiddenException({ code: decision.code, message: decision.message })
+        throw new ConflictException({ code: decision.code, message: decision.message })
+      }
+      await tx.reimbursement.update({ where: { id: r.id }, data: { status: 'CANCELLED', version: { increment: 1 } } })
+      await tx.reimbursementItem.updateMany({ where: { reimbursementId: r.id }, data: { releasedAt: new Date() } })
+      await tx.reimbursementStatusHistory.create({
+        data: { reimbursementId: r.id, fromStatus: r.status, toStatus: 'CANCELLED', actorUserId: auth.userId, note: '删除（作废）报销单，释放关联费用', requestId: requestId || null },
+      })
+      await this.audit(tx, auth, 'reimbursement.cancel', 'Reimbursement', r.id, { status: r.status }, { status: 'CANCELLED' }, requestId)
+    })
+  }
+
+  async reimbursementStats(auth: AuthContext, month?: string) {
+    const companyWide = ['finance', 'boss', 'admin'].includes(auth.role)
+    const expenseScope = companyWide ? {} : { ownerUserId: auth.userId }
+    const rScope = companyWide ? {} : { applicantUserId: auth.userId }
+    const allExpenses = await this.prisma.expense.findMany({ where: { companyId: auth.companyId, deletedAt: null, ...expenseScope }, include: expenseInclude })
+    const allR = await this.prisma.reimbursement.findMany({
+      where: { companyId: auth.companyId, status: { not: 'CANCELLED' }, ...rScope },
+      include: reimbursementInclude,
+    })
+    const monthlyExpenses = month ? allExpenses.filter((e) => dateOnlyString(e.expenseDate).startsWith(month)) : allExpenses
+    const monthlyR = month ? allR.filter((r) => shanghaiDate(r.submittedAt || r.createdAt).startsWith(month)) : allR
+    const sumR = (list: typeof monthlyR) => list.reduce((sum, r) => sum + r.totalAmountCents, 0n)
+    const pending = monthlyR.filter((r) => ['PENDING_APPROVAL', 'PENDING_PAYMENT'].includes(r.status))
+    const awaiting = monthlyR.filter((r) => r.status === 'PENDING_PAYMENT')
+    const paid = monthlyR.filter((r) => r.status === 'REIMBURSED')
+    const unreimbursed = monthlyExpenses.filter((e) => !deriveExpenseReimbursementId(e.items))
+    return {
+      month: month || null,
+      pendingAmount: centsToYuan(sumR(pending)),
+      pendingCount: pending.length,
+      unreimbursedAmount: centsToYuan(unreimbursed.reduce((sum, e) => sum + e.amountCents, 0n)),
+      unreimbursedCount: unreimbursed.length,
+      awaitingPaymentAmount: centsToYuan(sumR(awaiting)),
+      awaitingPaymentCount: awaiting.length,
+      paidAmount: centsToYuan(sumR(paid)),
+      paidCount: paid.length,
+      totalAmount: centsToYuan(sumR(monthlyR)),
+      totalCount: monthlyR.length,
+    }
+  }
+}

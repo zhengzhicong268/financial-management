@@ -16,10 +16,11 @@ const Reports = lazy(() => import('@/pages/Reports'))
 const Settings = lazy(() => import('@/pages/Settings'))
 
 function AppRoutes() {
-  const { user, canViewReimbursementStats, canManageAccounts } = useAuth()
+  const { user, loading, canViewReimbursementStats, canManageAccounts } = useAuth()
 
   return (
     <Suspense fallback={<div role="status" className="flex min-h-[100dvh] items-center justify-center bg-[#f5f7f6] text-sm text-muted-foreground">正在加载工作区…</div>}>
+      {loading ? <div role="status" className="flex min-h-[100dvh] items-center justify-center bg-[#f5f7f6] text-sm text-muted-foreground">正在验证登录状态…</div> : (
       <Routes>
         <Route path="/login" element={user ? <Navigate to="/" replace /> : <Login />} />
         <Route element={user ? <AppShell /> : <Navigate to="/login" replace />}>
@@ -34,6 +35,7 @@ function AppRoutes() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>
+      )}
     </Suspense>
   )
 }

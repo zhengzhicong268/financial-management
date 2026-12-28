@@ -160,6 +160,8 @@ model Invoice {
   currency         String        @default("CNY")
   category         String        @default("其他")
   notes            String        @default("")
+  fileName         String        @default("")
+  rawText          String?
   source           InvoiceSource
   createdById      String        @db.Uuid
   version          Int           @default(1)

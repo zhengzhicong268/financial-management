@@ -76,7 +76,7 @@ export default function AppShell() {
         <div className="rounded-xl border border-white/10 bg-white/[0.04] p-4">
           <div className="flex items-center gap-2 text-xs font-medium text-[#d9e7de]"><Building2 className="size-4" />{settings.companyName}</div>
           <div className="mt-2 break-all font-mono text-xs tracking-wide text-[#91a89b]">{settings.taxId}</div>
-          <div className="mt-3 flex items-center gap-1.5 text-xs text-[#b7dfc5]"><span className="size-1.5 rounded-full bg-[#8dcaa3]" />本地演示 · 自动保存</div>
+          <div className="mt-3 flex items-center gap-1.5 text-xs text-[#b7dfc5]"><span className="size-1.5 rounded-full bg-[#8dcaa3]" />数据库已连接 · 实时保存</div>
         </div>
       </div>
     </>
@@ -112,7 +112,7 @@ export default function AppShell() {
               <DropdownMenuTrigger asChild>
                 <button type="button" aria-label={`当前用户 ${user?.name || ''}，${roleLabel}，打开账号菜单`} className="ml-1 flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-1.5 text-left transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:px-2">
                   <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#dfece4] font-display text-sm font-semibold text-primary ring-1 ring-[#c9dacf]">{user?.name.slice(0, 1)}</span>
-                  <span className="block"><span className="block max-w-16 truncate text-sm font-medium text-ink sm:max-w-none">{user?.name}</span><span className="mt-0.5 hidden text-xs text-muted-foreground sm:block">{roleLabel} · 本地账号</span></span>
+                  <span className="block"><span className="block max-w-16 truncate text-sm font-medium text-ink sm:max-w-none">{user?.name}</span><span className="mt-0.5 hidden text-xs text-muted-foreground sm:block">{roleLabel} · 数据库账号</span></span>
                   <ChevronDown className="hidden size-3.5 text-muted-foreground sm:block" />
                 </button>
               </DropdownMenuTrigger>
@@ -120,7 +120,7 @@ export default function AppShell() {
                 <DropdownMenuLabel><span className="block text-sm text-ink">{user?.name}</span><span className="mt-1 block text-xs font-normal text-muted-foreground">@{user?.username} · {roleLabel}</span></DropdownMenuLabel>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={() => navigate('/settings')} className="min-h-11 cursor-pointer"><UserRound />个人与企业设置</DropdownMenuItem>
-                <DropdownMenuItem onClick={() => { logout(); navigate('/login', { replace: true }) }} className="min-h-11 cursor-pointer text-rose-700 focus:text-rose-700"><LogOut />退出登录</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => { void logout().finally(() => navigate('/login', { replace: true })) }} className="min-h-11 cursor-pointer text-rose-700 focus:text-rose-700"><LogOut />退出登录</DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
           </div>

@@ -10,7 +10,8 @@ export interface AuthUser {
 }
 
 export interface ManagedAccount extends AuthUser {
-  password: string
+  password?: string
+  membershipId?: string
   active: boolean
   createdAt: string
 }
@@ -57,6 +58,7 @@ export interface Expense {
   vendor: string
   invoiceId?: string
   reimbursementId?: string
+  ownerUserId?: string
   notes: string
   createdAt: string
 }
@@ -69,6 +71,8 @@ export interface StatusHistory {
 
 export interface Reimbursement {
   id: string
+  code?: string
+  applicantUserId?: string
   title: string
   claimant: string
   submitDate: string

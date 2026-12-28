@@ -9,6 +9,7 @@ import { AccountsModule } from './modules/accounts/accounts.module'
 import { AuthModule } from './modules/auth/auth.module'
 import { HealthModule } from './modules/health/health.module'
 import { RepairsModule } from './modules/repairs/repairs.module'
+import { LedgerModule } from './modules/ledger/ledger.module'
 
 @Module({
   imports: [
@@ -17,6 +18,7 @@ import { RepairsModule } from './modules/repairs/repairs.module'
     AuthModule,
     AccountsModule,
     RepairsModule,
+    LedgerModule,
     HealthModule,
   ],
   providers: [

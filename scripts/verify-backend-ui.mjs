@@ -1,0 +1,185 @@
+/**
+ * 前后端联通浏览器 E2E 验收（Playwright + 真实后端 + PostgreSQL）。
+ * 前置条件：BASE_URL 指向已代理到测试后端的前端；测试库已通过 smoke-ledger.mjs 初始化固定账号。
+ */
+import { chromium } from 'playwright'
+import { existsSync } from 'node:fs'
+import { mkdir } from 'node:fs/promises'
+import path from 'node:path'
+
+const baseURL = process.env.BASE_URL || 'http://127.0.0.1:5174'
+const output = path.join(process.cwd(), 'verification')
+await mkdir(output, { recursive: true })
+
+const chromePath = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+const browser = await chromium.launch({
+  ...(existsSync(chromePath) ? { executablePath: chromePath } : {}),
+  headless: true,
+  args: ['--disable-dev-shm-usage'],
+})
+
+const checks = []
+function pass(name) { checks.push(name); console.log(`PASS ${name}`) }
+function assert(cond, message) { if (!cond) throw new Error(`ASSERT FAILED: ${message}`) }
+function parseMoney(text) { return Number(String(text).replace(/[^0-9.-]/g, '')) }
+
+async function newPageWithWatch(label) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, acceptDownloads: true })
+  const page = await context.newPage()
+  const errors = []
+  page.on('pageerror', (err) => errors.push(`${label} pageerror: ${err.message}`))
+  return { context, page, errors }
+}
+
+async function login(page, username, expectedName) {
+  await page.goto(`${baseURL}/login`, { waitUntil: 'networkidle' })
+  await page.getByLabel('登录账号').fill(username)
+  await page.getByLabel('登录密码').fill('Mingxi123456')
+  await page.getByRole('button', { name: /登录工作空间/ }).click()
+  await page.getByRole('heading', { level: 1, name: /财务总览/ }).waitFor({ timeout: 15000 })
+  await page.locator('header').getByText(expectedName, { exact: true }).waitFor()
+}
+
+try {
+  const seller = `E2E界面测试供应商${Math.floor(100 + Math.random() * 899)}`
+  const reimbTitle = `E2E报销单${Math.floor(100000 + Math.random() * 899999)}`
+  const invNumber = `${String(Math.floor(10000000 + Math.random() * 89999999))}`
+  const fin = await newPageWithWatch('finance')
+  const emp = await newPageWithWatch('employee')
+  const boss = await newPageWithWatch('boss')
+  const adm = await newPageWithWatch('admin')
+
+  // 1. 登录、Cookie 会话恢复、报销统计卡片
+  await login(fin.page, 'finance', '周予安')
+  pass('财务账号从 PostgreSQL 登录成功，右上角显示真实姓名')
+
+  await fin.page.reload({ waitUntil: 'networkidle' })
+  await fin.page.getByRole('heading', { level: 1, name: /财务总览/ }).waitFor()
+  pass('刷新页面后 HttpOnly Cookie 会话仍然有效，无需重新登录')
+
+  await fin.page.getByRole('link', { name: '报销统计' }).click()
+  await fin.page.getByRole('heading', { level: 1, name: '报销统计' }).waitFor()
+  for (const label of ['待报销', '未报销', '其中：待打款', '已报销', '合计']) {
+    await fin.page.getByText(label, { exact: true }).first().waitFor()
+  }
+  const paidBefore = parseMoney(await fin.page.getByTestId('stat-paid-amount').textContent())
+  pass('报销统计同时展示待报销、未报销、待打款、已报销、合计五张卡片')
+
+  // 2. 手工录入发票 + 自动关联费用
+  await fin.page.getByRole('link', { name: '发票管理' }).click()
+  await fin.page.getByRole('heading', { level: 1, name: '发票管理' }).waitFor()
+  await fin.page.getByRole('button', { name: '上传发票' }).click()
+  await fin.page.getByRole('button', { name: '手动录入' }).click()
+  await fin.page.getByLabel('发票号码').fill(invNumber)
+  await fin.page.getByLabel('开票日期').fill('2026-12-29')
+  await fin.page.getByLabel('销售方名称').fill(seller)
+  await fin.page.getByLabel('销售方税号').fill('91310115MA7F2P8N4K')
+  await fin.page.getByLabel('价税合计').fill('456.78')
+  await fin.page.getByLabel('税额').fill('26.15')
+  await fin.page.getByRole('button', { name: '确认并保存' }).click()
+  const invoiceRow = fin.page.locator('tr', { hasText: seller })
+  await invoiceRow.waitFor({ timeout: 15000 })
+  await invoiceRow.getByText('未报销', { exact: true }).waitFor()
+  pass('界面录入发票成功写入数据库，自动关联费用并显示未报销状态')
+
+  // 3. 从发票行发起报销 → 提交审批
+  await invoiceRow.getByRole('button', { name: '发起报销' }).click()
+  await fin.page.getByLabel('报销单名称').fill(reimbTitle)
+  await fin.page.getByRole('dialog').getByRole('button', { name: '创建报销单' }).click()
+  await invoiceRow.getByText('报销中', { exact: true }).waitFor({ timeout: 15000 })
+  pass('发票关联报销单后状态实时变为报销中')
+
+  await fin.page.getByRole('link', { name: '报销管理' }).click()
+  await fin.page.getByRole('heading', { level: 1, name: '报销管理' }).waitFor()
+  const targetTitle = reimbTitle
+  const finCardByTitle = () => fin.page.locator('div.p-4', { has: fin.page.getByText(targetTitle, { exact: true }) }).first()
+  await finCardByTitle().getByRole('button', { name: /提交审批/ }).click()
+  await finCardByTitle().getByText('审批中', { exact: true }).waitFor({ timeout: 15000 })
+  pass('报销单可提交进入审批中状态')
+
+  // 4. 员工隔离：员工看不到财务的发票/费用/报销，且无统计与账号菜单
+  await login(emp.page, 'employee', '林知夏')
+  assert((await emp.page.getByRole('link', { name: '报销统计' }).count()) === 0, '员工菜单泄露报销统计')
+  assert((await emp.page.getByRole('link', { name: '账号管理' }).count()) === 0, '员工菜单泄露账号管理')
+  await emp.page.getByRole('link', { name: '发票管理' }).click()
+  await emp.page.getByLabel('搜索发票').fill(seller)
+  await emp.page.getByText('没有匹配的发票').waitFor()
+  await emp.page.getByRole('link', { name: '报销管理' }).click()
+  await emp.page.waitForTimeout(500)
+  assert((await emp.page.getByText(targetTitle, { exact: true }).count()) === 0, '员工看到了他人的报销单')
+  await emp.page.screenshot({ path: path.join(output, 'backend-e2e-employee-isolation.png'), fullPage: true })
+  pass('员工端服务端数据隔离生效：看不到他人发票与报销单，无越权菜单')
+
+  // 5. BOSS 可审批但不可登记打款
+  await login(boss.page, 'boss', '陈明远')
+  await boss.page.getByRole('link', { name: '报销统计' }).click()
+  await boss.page.getByRole('heading', { level: 1, name: '报销统计' }).waitFor()
+  pass('BOSS 身份拥有报销统计入口')
+  await boss.page.getByRole('link', { name: '报销管理' }).click()
+  const bossCard = boss.page.locator('div.p-4', { has: boss.page.getByText(targetTitle, { exact: true }) }).first()
+  await bossCard.getByRole('button', { name: /通过审批/ }).first().click()
+  await boss.page.getByText('审批已通过，等待财务线下打款').waitFor({ timeout: 15000 })
+  await bossCard.getByText('待打款', { exact: true }).waitFor()
+  assert((await bossCard.getByRole('button', { name: /登记已打款/ }).count()) === 0, 'BOSS 界面出现打款登记按钮')
+  pass('BOSS 可通过审批，但审批完成后无打款登记权限（按钮隐藏）')
+
+  // 6. 财务登记线下打款并核对报销统计金额增量
+  await fin.page.reload({ waitUntil: 'networkidle' })
+  const finCard = fin.page.locator('div.p-4', { has: fin.page.getByText(targetTitle, { exact: true }) }).first()
+  await finCard.getByRole('button', { name: /登记已打款/ }).click()
+  await fin.page.getByLabel('银行流水号').fill('E2EFLOW999001')
+  await fin.page.getByText('我确认已在企业网银或银行 App 完成这笔付款').click()
+  await fin.page.getByRole('button', { name: '确认线下已打款' }).click()
+  await fin.page.getByText('线下打款结果已登记到数据库').waitFor({ timeout: 15000 })
+  pass('财务完成线下打款登记并显示成功提示')
+
+  await fin.page.getByRole('link', { name: '报销统计' }).click()
+  await fin.page.getByRole('heading', { level: 1, name: '报销统计' }).waitFor()
+  
+  const paidAfter = parseMoney(await fin.page.getByTestId('stat-paid-amount').textContent())
+  assert(Math.abs(paidAfter - (paidBefore + 456.78)) < 0.01, `已报销金额增量不对：before=${paidBefore}, after=${paidAfter}`)
+  await fin.page.screenshot({ path: path.join(output, 'backend-e2e-finance-stats.png'), fullPage: true })
+  pass(`报销统计“已报销”金额精确增加 ¥456.78（${paidBefore} → ${paidAfter}）`)
+
+  // 7. admin 账号管理 + 业务台账只读规则在 UI 上反馈
+  await login(adm.page, 'admin', '开发管理员')
+  await adm.page.getByRole('link', { name: '账号管理' }).click()
+  await adm.page.getByRole('heading', { level: 1, name: '账号管理' }).waitFor()
+  await adm.page.getByRole('button', { name: '新增账号' }).click()
+  const newUsername = `uiemp${Math.floor(100000 + Math.random() * 899999)}`
+  await adm.page.getByLabel('真实姓名').fill('界面测试员工')
+  await adm.page.getByLabel('登录账号').fill(newUsername)
+  await adm.page.getByRole('button', { name: /创建账号/ }).click()
+  await adm.page.getByText(`账号 界面测试员工 已创建`).waitFor({ timeout: 15000 })
+  pass('admin 在界面创建数据库账号成功')
+
+  await adm.page.getByRole('link', { name: '发票管理' }).click()
+  await adm.page.getByLabel('搜索发票').fill(seller)
+  await adm.page.locator('tr', { hasText: seller }).waitFor()
+  await adm.page.getByRole('button', { name: '上传发票' }).click()
+  await adm.page.getByRole('button', { name: '手动录入' }).click()
+  await adm.page.getByLabel('发票号码').fill('99887766')
+  await adm.page.getByLabel('销售方名称').fill('admin越权测试公司')
+  await adm.page.getByLabel('价税合计').fill('10')
+  await adm.page.getByRole('button', { name: '确认并保存' }).click()
+  const alert = adm.page.getByRole('alert').last()
+  await alert.waitFor({ timeout: 10000 })
+  const alertText = await alert.textContent()
+  assert(alertText.includes('权限') || alertText.includes('admin'), `admin 录入被拒提示不符合预期：${alertText}`)
+  pass('admin 可查看全公司台账，但尝试录入发票被后端拒绝并在界面明确提示')
+
+  const allErrors = [...fin.errors, ...emp.errors, ...boss.errors, ...adm.errors]
+  assert(allErrors.length === 0, `浏览器运行期异常：${allErrors.join(' | ')}`)
+  console.log(`BACKEND_UI_E2E_PASS checks=${checks.length}`)
+} catch (error) {
+  for (const page of browser.contexts().flatMap((ctx) => ctx.pages())) {
+    try {
+      const alerts = await page.locator('[role="alert"]').allTextContents()
+      const dialogs = await page.locator('[role="dialog"]').allInnerTexts()
+      console.error('DEBUG open alerts:', alerts, 'open dialogs:', dialogs.map((t) => t.slice(0, 400)))
+    } catch { /* ignore */ }
+  }
+  throw error
+} finally {
+  await browser.close()
+}

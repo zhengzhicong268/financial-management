@@ -21,6 +21,7 @@ export default function InvoiceUploadDialog({ open, onOpenChange }: Props) {
   const [draft, setDraft] = useState<InvoiceDraft>(() => emptyInvoiceDraft(settings))
   const [stage, setStage] = useState<'upload' | 'review'>('upload')
   const [loading, setLoading] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
   const [progress, setProgress] = useState({ message: '', value: 0 })
   const [error, setError] = useState('')
   const [previewUrl, setPreviewUrl] = useState('')
@@ -86,7 +87,7 @@ export default function InvoiceUploadDialog({ open, onOpenChange }: Props) {
   const taxMismatch = draft.buyerTaxId && normalizeTaxId(draft.buyerTaxId) !== normalizeTaxId(settings.taxId)
   const nameMismatch = draft.buyerName && draft.buyerName.trim() !== settings.companyName.trim()
 
-  const submit = (event: React.FormEvent) => {
+  const submit = async (event: React.FormEvent) => {
     event.preventDefault()
     setError('')
     if (!/^\d{8}$|^\d{20}$/.test(draft.number)) return setError('请输入 8 位传统发票号码或 20 位数电票号码')
@@ -94,17 +95,30 @@ export default function InvoiceUploadDialog({ open, onOpenChange }: Props) {
     if (!draft.buyerName.trim()) return setError('请填写购买方公司名称')
     if (!draft.date) return setError('请选择开票日期')
     if (!draft.amount || Number(draft.amount) <= 0) return setError('价税合计必须大于 0')
-    const result = addInvoice({
-      ...draft,
-      number: draft.number.trim(), code: draft.code.trim(), sellerName: draft.sellerName.trim(), buyerName: draft.buyerName.trim(),
-      buyerTaxId: normalizeTaxId(draft.buyerTaxId), sellerTaxId: normalizeTaxId(draft.sellerTaxId), amount: Number(draft.amount),
-      taxAmount: Number(draft.taxAmount || 0), notes: draft.notes.trim(), rawText: draft.rawText,
-    })
-    if (createExpense) {
-      addExpense({ date: draft.date, title: draft.notes.trim() || `${draft.sellerName}发票费用`, amount: Number(draft.amount), category: draft.category, paymentMethod: '员工垫付', vendor: draft.sellerName.trim(), invoiceId: result.invoice.id, notes: '由发票自动关联' })
+    setSubmitting(true)
+    try {
+      const result = await addInvoice({
+        ...draft,
+        number: draft.number.trim(), code: draft.code.trim(), sellerName: draft.sellerName.trim(), buyerName: draft.buyerName.trim(),
+        buyerTaxId: normalizeTaxId(draft.buyerTaxId), sellerTaxId: normalizeTaxId(draft.sellerTaxId), amount: Number(draft.amount),
+        taxAmount: Number(draft.taxAmount || 0), notes: draft.notes.trim(), rawText: draft.rawText,
+      })
+      if (createExpense) {
+        try {
+          await addExpense({ date: draft.date, title: draft.notes.trim() || `${draft.sellerName}发票费用`, amount: Number(draft.amount), category: draft.category, paymentMethod: '员工垫付', vendor: draft.sellerName.trim(), invoiceId: result.invoice.id, notes: '由发票自动关联' })
+        } catch (expenseError) {
+          toast.warning(`发票已保存，但自动关联费用失败：${expenseError instanceof Error ? expenseError.message : '请稍后在费用页补记'}`)
+          onOpenChange(false)
+          return
+        }
+      }
+      toast.success(result.duplicate ? '发票已保存到数据库，注意核对重复提醒' : createExpense ? '发票与费用已保存到数据库并关联' : '发票已保存到数据库')
+      onOpenChange(false)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : '保存发票失败，请重试')
+    } finally {
+      setSubmitting(false)
     }
-    toast.success(result.duplicate ? '已保存，请处理重复发票提醒' : createExpense ? '发票与费用已保存并关联' : '发票已保存')
-    onOpenChange(false)
   }
 
   return (
@@ -163,7 +177,7 @@ export default function InvoiceUploadDialog({ open, onOpenChange }: Props) {
           {error && <p role="alert" className="rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-800">{error}</p>}
           <div className="flex flex-col gap-3 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">
             <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm text-ink"><input type="checkbox" checked={createExpense} onChange={(event) => setCreateExpense(event.target.checked)} className="size-4 accent-[#176344]" /><span className="flex items-center gap-1.5"><Check className="size-4 text-primary" />同时新增一笔关联费用</span></label>
-            <div className="flex gap-2"><Button type="button" variant="outline" onClick={() => setStage('upload')} className="h-11">重新选择</Button><Button type="submit" className="h-11 px-5">确认并保存</Button></div>
+            <div className="flex gap-2"><Button type="button" variant="outline" onClick={() => setStage('upload')} className="h-11">重新选择</Button><Button type="submit" disabled={submitting} className="h-11 px-5">{submitting ? '正在保存…' : '确认并保存'}</Button></div>
           </div>
         </form>}
       </DialogContent>

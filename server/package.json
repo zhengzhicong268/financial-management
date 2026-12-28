@@ -12,6 +12,8 @@
     "test:watch": "vitest",
     "test:db": "node --env-file=.env scripts/run-db-tests.mjs",
     "smoke:api": "node scripts/smoke-api.mjs",
+    "smoke:ledger": "node --env-file=.env scripts/smoke-ledger.mjs",
+    "seed:dev": "node --env-file=.env scripts/seed-dev.mjs",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:deploy": "prisma migrate deploy",

@@ -1,0 +1,131 @@
+/**
+ * 真实 HTTP 账务闭环冒烟测试（仅针对一次性空测试数据库运行，会执行 bootstrap）。
+ * 环境变量：BOOTSTRAP_TOKEN（必填）、BASE_URL（默认 http://127.0.0.1:3001）
+ * 固定预置账号 finance / boss / hr / employee 会被创建但不在其上产生业务数据，供后续浏览器 E2E 使用。
+ */
+const baseURL = process.env.BASE_URL || 'http://127.0.0.1:3001'
+const bootstrapToken = process.env.BOOTSTRAP_TOKEN || ''
+const suffix = Math.random().toString(36).slice(2, 7)
+let checks = 0
+
+function assert(condition, message) {
+  checks += 1
+  if (!condition) throw new Error(`[check ${checks}] ${message}`)
+}
+
+class Client {
+  constructor() { this.cookie = ''; this.csrf = '' }
+  async call(method, path, body, extraHeaders = {}) {
+    const headers = { ...extraHeaders }
+    if (body !== undefined) headers['content-type'] = 'application/json'
+    if (this.cookie) headers.cookie = this.cookie
+    if (this.csrf && !['GET', 'HEAD'].includes(method)) headers['x-csrf-token'] = this.csrf
+    const response = await fetch(`${baseURL}/api/v1${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) })
+    const text = await response.text()
+    let json = null
+    try { json = text ? JSON.parse(text) : null } catch { /* non-json */ }
+    const setCookie = response.headers.getSetCookie?.() || []
+    if (setCookie.length) this.cookie = setCookie.map((item) => item.split(';')[0]).join('; ')
+    return { status: response.status, json, text }
+  }
+}
+
+const password = 'Mingxi123456'
+const anon = new Client()
+const admin = new Client()
+
+const live = await anon.call('GET', '/health/ready')
+assert(live.status === 200 && live.json?.database === 'connected', '数据库健康检查未通过')
+
+const boot = await admin.call('POST', '/auth/bootstrap', { companyName: '明晰E2E测试有限公司', taxId: '91310115MA1K4X8W6P', username: 'admin', name: '开发管理员', password }, { 'x-bootstrap-token': bootstrapToken })
+assert(boot.status === 200 || boot.status === 201, `bootstrap 失败：${boot.text}`)
+const adminLogin = await admin.call('POST', '/auth/login', { username: 'admin', password })
+assert(adminLogin.status === 200 || adminLogin.status === 201, `bootstrap 后 admin 登录失败：${adminLogin.text}`)
+admin.csrf = adminLogin.json.csrfToken
+
+const fixedAccounts = [['finance', '周予安', 'finance'], ['boss', '陈明远', 'boss'], ['hruser', '顾清岚', 'hr'], ['employee', '林知夏', 'employee']]
+for (const [username, name, role] of fixedAccounts) {
+  const res = await admin.call('POST', '/accounts', { username, name, role, password })
+  assert(res.status === 201, `创建预置账号 ${username} 失败：${res.text}`)
+}
+
+// 冒烟专用账号（避免污染上面 4 个固定角色的空台账）
+const smEmp1 = new Client()
+const smEmp2 = new Client()
+const finance = new Client()
+const boss = new Client()
+
+const smokeLogins = [
+  { client: smEmp1, username: `sm-emp1-${suffix}`, name: '冒烟员工一', role: 'employee' },
+  { client: smEmp2, username: `sm-emp2-${suffix}`, name: '冒烟员工二', role: 'employee' },
+  { client: finance, username: `sm-fin-${suffix}`, name: '冒烟财务', role: 'finance' },
+  { client: boss, username: `sm-boss-${suffix}`, name: '冒烟老板', role: 'boss' },
+]
+for (const item of smokeLogins) {
+  const res = await admin.call('POST', '/accounts', { username: item.username, name: item.name, role: item.role, password })
+  assert(res.status === 201, `创建冒烟账号 ${item.username} 失败`)
+  const login = await item.client.call('POST', '/auth/login', { username: item.username, password })
+  assert(login.status === 201 || login.status === 200, `冒烟账号登录失败 ${item.username}`)
+  item.client.csrf = login.json.csrfToken
+}
+
+// 1. 负数、非法号码被接口拒绝
+const neg = await smEmp1.call('POST', '/invoices', { number: '12345678', date: '2026-12-29', buyerName: '明晰E2E测试有限公司', sellerName: '测试商家', amount: -5 })
+assert(neg.status === 400, `负数发票未被拒绝：${neg.status}`)
+const badNum = await smEmp1.call('POST', '/invoices', { number: '1234', date: '2026-12-29', buyerName: '明晰E2E测试有限公司', sellerName: '测试商家', amount: 10 })
+assert(badNum.status === 400, '非法发票号码未被拒绝')
+
+// 2. 发票与费用归属隔离
+const invNo = `7${String(Math.floor(10000000 + Math.random() * 89999999))}`.slice(0, 8)
+const inv = await smEmp1.call('POST', '/invoices', { number: invNo, date: '2026-12-29', type: '电子发票（普通发票）', buyerName: '明晰E2E测试有限公司', buyerTaxId: '91310115MA1K4X8W6P', sellerName: `冒烟供应商-${suffix}`, amount: 456.78, taxAmount: 26.15, category: '办公用品' })
+assert(inv.status === 201 && inv.json.invoice.amount === 456.78, `创建发票失败：${inv.text}`)
+const invoiceId = inv.json.invoice.id
+const exp = await smEmp1.call('POST', '/expenses', { date: '2026-12-29', title: `冒烟办公采购-${suffix}`, amount: 456.78, category: '办公用品', paymentMethod: '员工垫付', vendor: '冒烟供应商', invoiceId })
+assert(exp.status === 201, `创建费用失败：${exp.text}`)
+const expenseId = exp.json.id
+
+assert((await smEmp2.call('GET', '/expenses')).json.length === 0, '员工二看到了员工一的费用')
+assert((await smEmp2.call('GET', '/invoices')).json.length === 0, '员工二看到了员工一的发票')
+assert((await smEmp2.call('PATCH', `/expenses/${expenseId}`, { amount: 1 })).status === 403, '员工二可越权修改员工一费用')
+assert((await finance.call('GET', '/expenses')).json.some((e) => e.id === expenseId), '财务看不到员工费用')
+
+// 3. 报销闭环：提交→审批→打款→防重复
+const r = await smEmp1.call('POST', '/reimbursements', { title: `冒烟报销单-${suffix}`, expenseIds: [expenseId], note: '' })
+assert(r.status === 201 && r.json.status === '待提交' && r.json.totalAmount === 456.78, `创建报销单失败：${r.text}`)
+const rid = r.json.id
+assert((await smEmp1.call('GET', '/invoices')).json.find((i) => i.id === invoiceId)?.status === '报销中', '入报销单后发票未变为报销中')
+assert((await smEmp1.call('POST', '/reimbursements', { title: '重复单', expenseIds: [expenseId] })).status === 409, '同一费用可重复入报销单')
+
+assert((await smEmp1.call('POST', `/reimbursements/${rid}/advance`)).json.status === '审批中', '提交审批失败')
+assert((await smEmp1.call('POST', `/reimbursements/${rid}/advance`)).status === 403, '员工可自己审批报销')
+assert((await finance.call('POST', `/reimbursements/${rid}/advance`)).json.status === '待打款', '财务审批通过失败')
+assert((await boss.call('POST', `/reimbursements/${rid}/payment`, { paymentDate: '2026-12-29', paymentMethod: '银行转账' })).status === 403, 'BOSS 可登记打款（应仅财务可登记）')
+
+const paid = await finance.call('POST', `/reimbursements/${rid}/payment`, { paymentDate: '2026-12-29', paymentMethod: '银行转账', transactionReference: 'SMOKE-TX-001' }, { 'idempotency-key': `sm-${suffix}-1` })
+assert(paid.status === 201 && paid.json.status === '已报销', `财务登记打款失败：${paid.text}`)
+assert((await finance.call('POST', `/reimbursements/${rid}/payment`, { paymentDate: '2026-12-29', paymentMethod: '银行转账' }, { 'idempotency-key': `sm-${suffix}-2` })).status === 409, '重复打款未被拦截')
+assert((await smEmp1.call('DELETE', `/invoices/${invoiceId}`)).status === 409, '已报销发票可被直接删除')
+assert((await smEmp1.call('GET', '/invoices')).json.find((i) => i.id === invoiceId)?.status === '已报销', '打款后发票未变为已报销')
+
+const stats = await finance.call('GET', '/reimbursements/stats?month=2026-12')
+assert(stats.status === 200 && stats.json.paidAmount >= 456.78 && stats.json.paidCount >= 1, `统计接口口径异常：${stats.text}`)
+
+// 4. 驳回释放费用、删除草稿恢复未报销
+const exp2 = await smEmp1.call('POST', '/expenses', { date: '2026-12-29', title: `第二笔费用-${suffix}`, amount: 99, category: '其他', paymentMethod: '现金', vendor: '' })
+const r2 = await smEmp1.call('POST', '/reimbursements', { title: `驳回测试-${suffix}`, expenseIds: [exp2.json.id] })
+await smEmp1.call('POST', `/reimbursements/${r2.json.id}/advance`)
+const rej = await finance.call('POST', `/reimbursements/${r2.json.id}/reject`, { reason: '请补充行程单' })
+assert(rej.status === 200 || rej.status === 201, `财务驳回失败：${rej.text}`)
+assert(rej.json.status === '已驳回', '驳回状态不正确')
+assert((await smEmp1.call('GET', '/expenses')).json.find((e) => e.id === exp2.json.id)?.reimbursementId === undefined, '驳回后费用未释放')
+assert((await smEmp1.call('DELETE', `/reimbursements/${r2.json.id}`)).status === 200, '删除已驳回报销单失败')
+assert((await smEmp1.call('GET', '/reimbursements')).json.every((item) => item.id !== r2.json.id), '删除后报销单仍在列表')
+
+// 5. admin 生产权限与企业设置
+assert((await admin.call('POST', '/invoices', { number: '11223344', date: '2026-12-29', buyerName: 'A', sellerName: 'B', amount: 1 })).status === 403, 'admin 可录入发票')
+assert((await admin.call('GET', '/invoices')).status === 200, 'admin 无法查看台账')
+assert((await boss.call('PATCH', '/company/settings', { companyName: '明晰E2E测试有限公司', taxId: '91310115MA1K4X8W6P', monthlyBudget: 88888, reminderEnabled: true })).status === 200, 'BOSS 修改企业预算失败')
+assert((await smEmp1.call('GET', '/company/settings')).json.monthlyBudget === 88888, '企业设置未实时共享')
+assert((await smEmp1.call('PATCH', '/company/settings', { companyName: '越权改名公司', taxId: '', monthlyBudget: 0, reminderEnabled: true })).status === 403, '员工可修改企业设置')
+
+console.log(`API_LEDGER_SMOKE_PASS checks=${checks} company=${boot.json.company.name} invoice=${invoiceId} paidReimbursement=${rid}`)

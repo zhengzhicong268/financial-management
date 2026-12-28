@@ -29,6 +29,11 @@ export function canManageBusinessLedger(actor: RoleActor): boolean {
   return actor.role === 'finance' || actor.role === 'boss'
 }
 
+/** 发票、费用与报销单的业务写入：员工/人事（限自己）及财务/BOSS；admin 只读台账并提修正工单。 */
+export function canCreateBusinessRecords(actor: { role: ApiRole }): boolean {
+  return actor.role !== 'admin'
+}
+
 /** 当前未接银行 API：按产品决策允许财务/BOSS 处理审批，不额外禁止自审批。 */
 export function canApproveReimbursement(actor: RoleActor): boolean {
   return canManageBusinessLedger(actor)

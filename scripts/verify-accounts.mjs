@@ -1,3 +1,5 @@
+console.error('此脚本仅针对旧版 localStorage 与 123456 演示账号原型，已停用；前端现已连接 PostgreSQL 后端。请运行 npm run test:e2e 或参阅 MANUAL_TEST_GUIDE.md。')
+process.exit(1)
 import { chromium } from 'playwright'
 import { mkdir } from 'node:fs/promises'
 import path from 'node:path'

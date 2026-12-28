@@ -11,11 +11,13 @@ import InvoiceUploadDialog from '@/components/InvoiceUploadDialog'
 import ExpenseDialog from '@/components/ExpenseDialog'
 import ReimbursementDialog from '@/components/ReimbursementDialog'
 import { useFinance } from '@/hooks/useFinanceData'
+import { useAuth } from '@/hooks/useAuth'
 import { categories, downloadCsv, invoiceKey, money } from '@/lib/finance'
 import type { Expense, Invoice } from '@/types'
 
 export default function Invoices() {
   const { invoices, expenses, settings, deleteInvoice } = useFinance()
+  const { user } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
   const [status, setStatus] = useState('全部状态')
   const [category, setCategory] = useState('全部类别')
@@ -52,7 +54,7 @@ export default function Invoices() {
       <select aria-label="按费用类别筛选" value={category} onChange={(event) => setCategory(event.target.value)} className="h-11 rounded-lg border border-input bg-white px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"><option>全部类别</option>{categories.map((item) => <option key={item}>{item}</option>)}</select>
     </section>
 
-    <div className="mb-4 flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground"><span>共 {filtered.length} 张发票 · 价税合计 <span className="font-mono font-semibold text-ink">{money(filtered.reduce((sum, item) => sum + item.amount, 0))}</span></span><span>演示数据已标记，上传记录保存在当前浏览器</span></div>
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground"><span>共 {filtered.length} 张发票 · 价税合计 <span className="font-mono font-semibold text-ink">{money(filtered.reduce((sum, item) => sum + item.amount, 0))}</span></span><span>台账实时保存到 PostgreSQL；当前可见范围：{user && ['finance', 'boss', 'admin'].includes(user.role) ? '全公司票据' : '仅本人相关票据'}</span></div>
 
     <section className="overflow-hidden rounded-2xl border border-border bg-[#fcfdfc]">
       {filtered.length === 0 ? <EmptyState title={query || status !== '全部状态' || category !== '全部类别' ? '没有匹配的发票' : '还没有发票记录'} description={query ? '尝试清空搜索或调整筛选条件。' : '上传一张电子发票或发票照片，确认识别结果后即可入账。'} action={query ? '清空筛选' : '上传第一张发票'} onAction={() => { if (query || status !== '全部状态' || category !== '全部类别') { setQuery(''); setStatus('全部状态'); setCategory('全部类别') } else setUploadOpen(true) }} /> : <>
@@ -81,7 +83,7 @@ export default function Invoices() {
     </Dialog>
 
     <AlertDialog open={Boolean(deleting)} onOpenChange={(open) => !open && setDeleting(null)}>
-      <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>删除这张发票记录？</AlertDialogTitle><AlertDialogDescription>只会删除票面记录，已关联的费用会保留但不再关联发票。此操作无法撤销。</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel className="h-11">取消</AlertDialogCancel><AlertDialogAction onClick={() => { if (deleting) deleteInvoice(deleting.id); setDeleting(null); setSelected(null); toast.success('发票记录已删除') }} className="h-11 bg-rose-700 hover:bg-rose-800">确认删除</AlertDialogAction></AlertDialogFooter></AlertDialogContent>
+      <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>删除这张发票记录？</AlertDialogTitle><AlertDialogDescription>只会删除票面记录，已关联的费用会保留但不再关联发票。此操作无法撤销。</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel className="h-11">取消</AlertDialogCancel><AlertDialogAction onClick={() => { void (async () => { if (!deleting) return; try { await deleteInvoice(deleting.id); toast.success('发票记录已删除'); setDeleting(null); setSelected(null) } catch (err) { toast.error(err instanceof Error ? err.message : '删除失败'); setDeleting(null) } })() }} className="h-11 bg-rose-700 hover:bg-rose-800">确认删除</AlertDialogAction></AlertDialogFooter></AlertDialogContent>
     </AlertDialog>
   </>
 }

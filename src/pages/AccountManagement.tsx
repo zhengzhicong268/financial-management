@@ -14,13 +14,16 @@ function formatAccountDate(value: string) {
   return new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(value))
 }
 
-function CreateAccountDialog({ roles, onClose, onCreate }: { roles: UserRole[]; onClose: () => void; onCreate: (input: AccountInput) => Result }) {
-  const [form, setForm] = useState({ username: '', name: '', password: '123456', role: roles[0] || 'employee' })
+function CreateAccountDialog({ roles, onClose, onCreate }: { roles: UserRole[]; onClose: () => void; onCreate: (input: AccountInput) => Promise<Result> }) {
+  const [form, setForm] = useState({ username: '', name: '', password: 'Mingxi123456', role: roles[0] || 'employee' })
   const [error, setError] = useState('')
+  const [submitting, setSubmitting] = useState(false)
 
-  const submit = (event: React.FormEvent) => {
+  const submit = async (event: React.FormEvent) => {
     event.preventDefault()
-    const result = onCreate({ ...form, username: form.username.trim(), name: form.name.trim() })
+    setSubmitting(true)
+    const result = await onCreate({ ...form, username: form.username.trim(), name: form.name.trim() })
+    setSubmitting(false)
     if (!result.success) return setError(result.message || '创建失败')
     toast.success(`账号 ${form.name.trim()} 已创建`)
     onClose()
@@ -40,23 +43,26 @@ function CreateAccountDialog({ roles, onClose, onCreate }: { roles: UserRole[]; 
               {roles.map((role) => <option key={role} value={role}>{roleLabels[role]}</option>)}
             </select>
           </Field>
-          <Field label="初始密码" hint="至少 6 位，用户后续可由有权限的管理者重置。"><Input required type="password" minLength={6} autoComplete="new-password" value={form.password} onChange={(event) => setForm((current) => ({ ...current, password: event.target.value }))} className="h-11" /></Field>
+          <Field label="初始密码" hint="至少 12 位（后端安全策略），用户后续可由有权限的管理者重置。"><Input required type="password" minLength={12} autoComplete="new-password" value={form.password} onChange={(event) => setForm((current) => ({ ...current, password: event.target.value }))} className="h-11" /></Field>
           {error && <p role="alert" className="rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-800">{error}</p>}
-          <DialogFooter><Button type="button" variant="outline" onClick={onClose} className="h-11">取消</Button><Button type="submit" className="h-11"><Plus />创建账号</Button></DialogFooter>
+          <DialogFooter><Button type="button" variant="outline" onClick={onClose} className="h-11">取消</Button><Button type="submit" disabled={submitting} className="h-11"><Plus />{submitting ? '创建中…' : '创建账号'}</Button></DialogFooter>
         </form>
       </DialogContent>
     </Dialog>
   )
 }
 
-function EditAccountDialog({ account, roles, onClose, onUpdate }: { account: PublicAccount; roles: UserRole[]; onClose: () => void; onUpdate: (id: string, updates: AccountUpdates) => Result }) {
+function EditAccountDialog({ account, roles, onClose, onUpdate }: { account: PublicAccount; roles: UserRole[]; onClose: () => void; onUpdate: (id: string, updates: AccountUpdates) => Promise<Result> }) {
   const availableRoles = roles.includes(account.role) ? roles : [account.role, ...roles]
   const [form, setForm] = useState({ name: account.name, role: account.role, active: account.active, password: '' })
   const [error, setError] = useState('')
+  const [submitting, setSubmitting] = useState(false)
 
-  const submit = (event: React.FormEvent) => {
+  const submit = async (event: React.FormEvent) => {
     event.preventDefault()
-    const result = onUpdate(account.id, { name: form.name, role: form.role, active: form.active, ...(form.password ? { password: form.password } : {}) })
+    setSubmitting(true)
+    const result = await onUpdate(account.id, { name: form.name, role: form.role, active: form.active, ...(form.password ? { password: form.password } : {}) })
+    setSubmitting(false)
     if (!result.success) return setError(result.message || '保存失败')
     toast.success('账号资料已更新')
     onClose()
@@ -72,9 +78,9 @@ function EditAccountDialog({ account, roles, onClose, onUpdate }: { account: Pub
             <Field label="账号角色"><select aria-label="编辑账号角色" value={form.role} onChange={(event) => setForm((current) => ({ ...current, role: event.target.value as UserRole }))} className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">{availableRoles.map((role) => <option key={role} value={role} disabled={!roles.includes(role) && role !== account.role}>{roleLabels[role]}</option>)}</select></Field>
             <Field label="账号状态"><select aria-label="账号状态" value={form.active ? 'active' : 'inactive'} onChange={(event) => setForm((current) => ({ ...current, active: event.target.value === 'active' }))} className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"><option value="active">启用</option><option value="inactive">停用</option></select></Field>
           </div>
-          <Field label="重置密码（选填）" hint="留空表示保留原密码；修改后立即生效。"><div className="relative"><KeyRound className="absolute left-3 top-3.5 size-4 text-muted-foreground" /><Input type="password" minLength={form.password ? 6 : undefined} autoComplete="new-password" value={form.password} onChange={(event) => setForm((current) => ({ ...current, password: event.target.value }))} placeholder="输入新密码（至少 6 位）" className="h-11 pl-10" /></div></Field>
+          <Field label="重置密码（选填）" hint="留空表示保留原密码；修改后立即生效。"><div className="relative"><KeyRound className="absolute left-3 top-3.5 size-4 text-muted-foreground" /><Input type="password" minLength={form.password ? 12 : undefined} autoComplete="new-password" value={form.password} onChange={(event) => setForm((current) => ({ ...current, password: event.target.value }))} placeholder="输入新密码（至少 12 位）" className="h-11 pl-10" /></div></Field>
           {error && <p role="alert" className="rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-800">{error}</p>}
-          <DialogFooter><Button type="button" variant="outline" onClick={onClose} className="h-11">取消</Button><Button type="submit" className="h-11">保存修改</Button></DialogFooter>
+          <DialogFooter><Button type="button" variant="outline" onClick={onClose} className="h-11">取消</Button><Button type="submit" disabled={submitting} className="h-11">{submitting ? '保存中…' : '保存修改'}</Button></DialogFooter>
         </form>
       </DialogContent>
     </Dialog>
@@ -95,7 +101,7 @@ export default function AccountManagement() {
       <Button type="button" onClick={() => setCreateOpen(true)} className="h-11" disabled={!manageableRoles.length}><Plus />新增账号</Button>
     </PageHeader>
 
-    <div className="mb-6 flex gap-3 rounded-xl border border-[#dfd7c8] bg-[#faf7f1] px-4 py-3 text-sm leading-6 text-[#665845]"><ShieldCheck className="mt-1 size-4 shrink-0 text-[#9a7546]" /><p><strong className="font-medium text-[#514534]">本地开发账号体系：</strong>当前账号和演示密码保存在此浏览器 localStorage 中，只用于开发与角色验证。正式团队使用前必须迁移到服务端数据库、密码哈希和服务端权限校验。</p></div>
+    <div className="mb-6 flex gap-3 rounded-xl border border-[#dfd7c8] bg-[#faf7f1] px-4 py-3 text-sm leading-6 text-[#665845]"><ShieldCheck className="mt-1 size-4 shrink-0 text-[#9a7546]" /><p><strong className="font-medium text-[#514534]">数据库账号体系：</strong>账号保存在 PostgreSQL 中，密码以 Argon2id 哈希存储（最少 12 位），创建、改角色、停用和重置密码均由后端校验权限并写入审计日志；修改角色或停用会立即注销对方已登录会话。</p></div>
 
     <section className="mb-6 grid overflow-hidden rounded-2xl border border-border bg-[#fcfdfc] sm:grid-cols-3">
       <div className="border-b border-border p-5 sm:border-b-0 sm:border-r"><div className="flex items-center gap-2 text-xs text-muted-foreground"><UsersRound className="size-4 text-primary" />我可见的账号</div><div className="mt-2 font-mono text-2xl font-semibold text-ink">{visibleAccounts.length}</div></div>
@@ -141,7 +147,7 @@ export default function AccountManagement() {
     <section className="mt-6 grid gap-4 lg:grid-cols-3">
       <div className={`rounded-2xl border p-5 ${user.role === 'hr' ? 'border-[#9fc4ac] bg-[#f3f8f4]' : 'border-border bg-[#fcfdfc]'}`}><div className="text-sm font-semibold text-ink">人事的管理范围</div><p className="mt-2 text-sm leading-6 text-muted-foreground">查看并维护员工账号，可修改员工姓名、密码和启停状态；不能创建或修改 BOSS、财务、人事及 admin 账号。</p></div>
       <div className={`rounded-2xl border p-5 ${user.role === 'boss' ? 'border-[#9fc4ac] bg-[#f3f8f4]' : 'border-border bg-[#fcfdfc]'}`}><div className="text-sm font-semibold text-ink">BOSS 的管理范围</div><p className="mt-2 text-sm leading-6 text-muted-foreground">维护员工、财务和人事账号；不能修改其他 BOSS 或 admin。报销审批与账号管理相互独立。</p></div>
-      <div className={`rounded-2xl border p-5 ${user.role === 'admin' ? 'border-[#9fc4ac] bg-[#f3f8f4]' : 'border-border bg-[#fcfdfc]'}`}><div className="text-sm font-semibold text-ink">admin 最高管理员</div><p className="mt-2 text-sm leading-6 text-muted-foreground">管理全部角色与账号，并拥有审批、统计和打款登记权限。系统始终保留至少一个启用中的 admin。</p></div>
+      <div className={`rounded-2xl border p-5 ${user.role === 'admin' ? 'border-[#9fc4ac] bg-[#f3f8f4]' : 'border-border bg-[#fcfdfc]'}`}><div className="text-sm font-semibold text-ink">admin 最高管理员</div><p className="mt-2 text-sm leading-6 text-muted-foreground">管理全部角色与账号，可查看报销统计和数据修正工单；按生产规则不直接审批或登记打款。系统始终保留至少一个启用中的 admin。</p></div>
     </section>
 
     {createOpen && <CreateAccountDialog roles={manageableRoles} onClose={() => setCreateOpen(false)} onCreate={createAccount} />}

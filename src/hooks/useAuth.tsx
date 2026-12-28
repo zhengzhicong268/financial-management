@@ -1,11 +1,9 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
-import type { AuthUser, ManagedAccount, PublicAccount, UserRole } from '@/types'
+import { apiRequest, ApiError, onUnauthorized, setCsrfToken } from '@/lib/api'
+import type { AuthUser, PublicAccount, UserRole } from '@/types'
 
-const SESSION_KEY = 'mingxi-current-user-v1'
-const ACCOUNTS_KEY = 'mingxi-accounts-v1'
-
-interface DemoAccount {
+interface LocalDevAccount {
   id: string
   username: string
   password: string
@@ -14,12 +12,13 @@ interface DemoAccount {
   description: string
 }
 
-export const demoAccounts: DemoAccount[] = [
-  { id: 'u-employee', username: 'employee', password: '123456', name: '林知夏', role: 'employee', description: '提交自己的发票、费用与报销' },
-  { id: 'u-finance', username: 'finance', password: '123456', name: '周予安', role: 'finance', description: '审批、报销统计与线下打款登记' },
-  { id: 'u-boss', username: 'boss', password: '123456', name: '陈明远', role: 'boss', description: '审批、报销统计与团队账号管理' },
-  { id: 'u-hr', username: 'hr', password: '123456', name: '顾清岚', role: 'hr', description: '维护员工账号与人员信息' },
-  { id: 'u-admin', username: 'admin', password: '123456', name: '开发管理员', role: 'admin', description: '最高权限，管理全部账号与开发测试' },
+/** 仅用于登录页快捷填入 server/scripts/seed-dev.mjs 写入数据库的本地开发账号。 */
+export const localDevAccounts: LocalDevAccount[] = [
+  { id: 'local-finance', username: 'finance', password: 'Mingxi123456', name: '周予安', role: 'finance', description: '审批、报销统计与线下打款登记' },
+  { id: 'local-boss', username: 'boss', password: 'Mingxi123456', name: '陈明远', role: 'boss', description: '审批、报销统计与团队账号管理' },
+  { id: 'local-employee', username: 'employee', password: 'Mingxi123456', name: '林知夏', role: 'employee', description: '只能查看自己的发票、费用与报销' },
+  { id: 'local-hr', username: 'hruser', password: 'Mingxi123456', name: '顾清岚', role: 'hr', description: '维护员工账号与人员信息' },
+  { id: 'local-admin', username: 'admin', password: 'Mingxi123456', name: '开发管理员', role: 'admin', description: '管理全部账号与数据修正工单（不写业务台账）' },
 ]
 
 export const roleLabels: Record<UserRole, string> = {
@@ -51,65 +50,30 @@ interface OperationResult {
 
 interface AuthContextValue {
   user: AuthUser | null
+  loading: boolean
   accounts: PublicAccount[]
-  login: (username: string, password: string) => OperationResult
-  logout: () => void
-  createAccount: (input: AccountInput) => OperationResult
-  updateAccount: (id: string, updates: AccountUpdates) => OperationResult
+  login: (username: string, password: string) => Promise<OperationResult>
+  logout: () => Promise<void>
+  createAccount: (input: AccountInput) => Promise<OperationResult>
+  updateAccount: (id: string, updates: AccountUpdates) => Promise<OperationResult>
+  refreshAccounts: () => Promise<void>
   manageableRoles: UserRole[]
   roleLabel: string
   canManageAccounts: boolean
   canViewReimbursementStats: boolean
 }
 
+interface BackendAccountItem {
+  userId: string
+  membershipId: string
+  username: string
+  name: string
+  role: UserRole
+  active: boolean
+  joinedAt: string
+}
+
 const AuthContext = createContext<AuthContextValue | null>(null)
-
-function toAuthUser(account: ManagedAccount): AuthUser {
-  return { id: account.id, username: account.username, name: account.name, role: account.role }
-}
-
-function toPublicAccount(account: ManagedAccount): PublicAccount {
-  const result = { ...account } as Partial<ManagedAccount>
-  delete result.password
-  return result as PublicAccount
-}
-
-function initialAccounts(): ManagedAccount[] {
-  return demoAccounts.map((account) => ({
-    id: account.id,
-    username: account.username,
-    password: account.password,
-    name: account.name,
-    role: account.role,
-    active: true,
-    createdAt: '2026-12-29T00:00:00.000Z',
-  }))
-}
-
-function loadAccounts(): ManagedAccount[] {
-  try {
-    const saved = localStorage.getItem(ACCOUNTS_KEY)
-    if (saved) {
-      const parsed = JSON.parse(saved) as ManagedAccount[]
-      if (Array.isArray(parsed) && parsed.some((item) => item.role === 'admin')) return parsed
-    }
-  } catch {
-    // Use the development accounts when local storage is unavailable or invalid.
-  }
-  return initialAccounts()
-}
-
-function loadStoredUser(): AuthUser | null {
-  try {
-    const saved = localStorage.getItem(SESSION_KEY) || sessionStorage.getItem(SESSION_KEY)
-    if (!saved) return null
-    const parsed = JSON.parse(saved) as AuthUser
-    const account = loadAccounts().find((item) => item.id === parsed.id && item.username === parsed.username && item.active)
-    return account ? toAuthUser(account) : null
-  } catch {
-    return null
-  }
-}
 
 export function manageableRolesFor(user: AuthUser | null): UserRole[] {
   if (!user) return []
@@ -119,7 +83,7 @@ export function manageableRolesFor(user: AuthUser | null): UserRole[] {
   return []
 }
 
-export function canViewAccountInManagement(user: AuthUser, account: PublicAccount | ManagedAccount): boolean {
+export function canViewAccountInManagement(user: AuthUser, account: PublicAccount): boolean {
   if (user.role === 'admin') return true
   if (user.role === 'boss') return account.role !== 'admin'
   if (user.role === 'hr') return account.role === 'employee' || account.id === user.id
@@ -134,104 +98,143 @@ export function canManageAccountTarget(user: AuthUser | null, account: PublicAcc
   return false
 }
 
-export function AuthProvider({ children }: { children: ReactNode }) {
-  const [storedAccounts, setStoredAccounts] = useState<ManagedAccount[]>(loadAccounts)
-  const [sessionUser, setSessionUser] = useState<AuthUser | null>(loadStoredUser)
-  const user = useMemo(() => {
-    if (!sessionUser) return null
-    const account = storedAccounts.find((item) => item.id === sessionUser.id)
-    return account?.active ? toAuthUser(account) : null
-  }, [sessionUser, storedAccounts])
+function toPublicAccount(item: BackendAccountItem): PublicAccount {
+  return {
+    id: item.userId,
+    membershipId: item.membershipId,
+    username: item.username,
+    name: item.name,
+    role: item.role,
+    active: item.active,
+    createdAt: item.joinedAt,
+  }
+}
 
+function toAuthUser(user: { id: string; username: string; name: string; role: string }): AuthUser {
+  return { id: user.id, username: user.username, name: user.name, role: user.role as UserRole }
+}
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [user, setUser] = useState<AuthUser | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [accounts, setAccounts] = useState<PublicAccount[]>([])
+
+  // 清理旧 localStorage 原型遗留的明文账号与模拟登录态
   useEffect(() => {
     try {
-      localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(storedAccounts))
-    } catch {
-      // Keep accounts in memory when browser storage is unavailable.
-    }
-  }, [storedAccounts])
-
-  const login = useCallback((username: string, password: string): OperationResult => {
-    const account = storedAccounts.find((item) => item.username === username.trim().toLowerCase())
-    if (!account || account.password !== password) return { success: false, message: '账号或密码不正确，请检查后再试。' }
-    if (!account.active) return { success: false, message: '该账号已停用，请联系 BOSS、人事或 admin 管理员。' }
-    const nextUser = toAuthUser(account)
-    setSessionUser(nextUser)
-    try {
-      localStorage.setItem(SESSION_KEY, JSON.stringify(nextUser))
-    } catch {
-      sessionStorage.setItem(SESSION_KEY, JSON.stringify(nextUser))
-    }
-    return { success: true }
-  }, [storedAccounts])
-
-  const logout = useCallback(() => {
-    setSessionUser(null)
-    localStorage.removeItem(SESSION_KEY)
-    sessionStorage.removeItem(SESSION_KEY)
+      localStorage.removeItem('mingxi-current-user-v1')
+      localStorage.removeItem('mingxi-accounts-v1')
+    } catch { /* ignore */ }
   }, [])
 
-  const createAccount = useCallback((input: AccountInput): OperationResult => {
-    if (!user || !manageableRolesFor(user).includes(input.role)) return { success: false, message: '当前身份不能创建这种角色的账号。' }
+  const fetchAccountsFor = useCallback(async (current: AuthUser | null) => {
+    if (!current || !['boss', 'hr', 'admin'].includes(current.role)) {
+      setAccounts([])
+      return
+    }
+    try {
+      const list = await apiRequest<BackendAccountItem[]>('/accounts')
+      setAccounts(list.map(toPublicAccount))
+    } catch {
+      setAccounts([])
+    }
+  }, [])
+
+  useEffect(() => {
+    let alive = true
+    apiRequest<{ user: { id: string; username: string; name: string; role: string } }>('/auth/me')
+      .then(async (res) => {
+        if (!alive) return
+        const next = toAuthUser(res.user)
+        setUser(next)
+        await fetchAccountsFor(next)
+      })
+      .catch(() => { /* 未登录或后端未启动 */ })
+      .finally(() => { if (alive) setLoading(false) })
+    return () => { alive = false }
+  }, [fetchAccountsFor])
+
+  useEffect(() => onUnauthorized(() => {
+    setUser(null)
+    setAccounts([])
+  }), [])
+
+  const refreshAccounts = useCallback(() => fetchAccountsFor(user), [fetchAccountsFor, user])
+
+  const login = useCallback(async (username: string, password: string): Promise<OperationResult> => {
+    try {
+      const res = await apiRequest<{ user: { id: string; username: string; name: string; role: string }; csrfToken: string }>('/auth/login', {
+        method: 'POST',
+        body: { username, password },
+      })
+      setCsrfToken(res.csrfToken)
+      const next = toAuthUser(res.user)
+      setUser(next)
+      await fetchAccountsFor(next)
+      return { success: true }
+    } catch (error) {
+      const message = error instanceof ApiError ? error.message : '登录失败，请稍后重试。'
+      return { success: false, message }
+    }
+  }, [fetchAccountsFor])
+
+  const logout = useCallback(async () => {
+    try { await apiRequest('/auth/logout', { method: 'POST' }) } catch { /* 会话已失效也继续本地清理 */ }
+    setCsrfToken(null)
+    setUser(null)
+    setAccounts([])
+  }, [])
+
+  const createAccount = useCallback(async (input: AccountInput): Promise<OperationResult> => {
     const username = input.username.trim().toLowerCase()
-    const name = input.name.trim()
     if (!/^[a-zA-Z][a-zA-Z0-9._-]{2,31}$/.test(username)) return { success: false, message: '账号需以字母开头，使用 3～32 位字母、数字、点、下划线或短横线。' }
-    if (!name) return { success: false, message: '请填写用户真实姓名。' }
-    if (input.password.length < 6) return { success: false, message: '密码至少需要 6 位。' }
-    if (storedAccounts.some((item) => item.username.toLowerCase() === username)) return { success: false, message: '该登录账号已经存在，请换一个。' }
-
-    const account: ManagedAccount = {
-      id: `u-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
-      username,
-      password: input.password,
-      name,
-      role: input.role,
-      active: true,
-      createdAt: new Date().toISOString(),
+    if (!input.name.trim()) return { success: false, message: '请填写用户真实姓名。' }
+    if (input.password.length < 12) return { success: false, message: '服务端要求初始密码至少 12 位。' }
+    try {
+      await apiRequest('/accounts', { method: 'POST', body: { ...input, username, name: input.name.trim() } })
+      await fetchAccountsFor(user)
+      return { success: true }
+    } catch (error) {
+      return { success: false, message: error instanceof ApiError ? error.message : '创建账号失败' }
     }
-    setStoredAccounts((current) => [...current, account])
-    return { success: true }
-  }, [storedAccounts, user])
+  }, [fetchAccountsFor, user])
 
-  const updateAccount = useCallback((id: string, updates: AccountUpdates): OperationResult => {
-    const target = storedAccounts.find((item) => item.id === id)
-    if (!target) return { success: false, message: '没有找到该账号。' }
-    if (!canManageAccountTarget(user, target)) return { success: false, message: '当前身份无权修改这个账号，或不能在此修改自己。' }
-
-    const nextRole = updates.role ?? target.role
-    const nextActive = updates.active ?? target.active
-    if (updates.role && !manageableRolesFor(user).includes(updates.role)) return { success: false, message: '当前身份不能授予这种角色。' }
-    if (target.role === 'admin' && (nextRole !== 'admin' || !nextActive)) {
-      const activeAdmins = storedAccounts.filter((item) => item.role === 'admin' && item.active).length
-      if (activeAdmins <= 1) return { success: false, message: '至少需要保留一个启用状态的最高管理员。' }
+  const updateAccount = useCallback(async (id: string, updates: AccountUpdates): Promise<OperationResult> => {
+    const target = accounts.find((item) => item.id === id)
+    if (!target?.membershipId) return { success: false, message: '没有找到该账号。' }
+    try {
+      const payload: Record<string, unknown> = {}
+      if (updates.name !== undefined) payload.name = updates.name.trim()
+      if (updates.role !== undefined) payload.role = updates.role
+      if (updates.active !== undefined) payload.active = updates.active
+      if (Object.keys(payload).length) {
+        await apiRequest(`/accounts/${target.membershipId}`, { method: 'PATCH', body: payload })
+      }
+      if (updates.password) {
+        if (updates.password.length < 12) return { success: false, message: '服务端要求新密码至少 12 位。' }
+        await apiRequest(`/accounts/${target.membershipId}/password-reset`, { method: 'POST', body: { newPassword: updates.password } })
+      }
+      await fetchAccountsFor(user)
+      return { success: true }
+    } catch (error) {
+      return { success: false, message: error instanceof ApiError ? error.message : '保存账号失败' }
     }
-    const name = (updates.name ?? target.name).trim()
-    if (!name) return { success: false, message: '姓名不能为空。' }
-    if (updates.password && updates.password.length < 6) return { success: false, message: '新密码至少需要 6 位。' }
+  }, [accounts, fetchAccountsFor, user])
 
-    setStoredAccounts((current) => current.map((item) => item.id === id ? {
-      ...item,
-      name,
-      role: nextRole,
-      active: nextActive,
-      password: updates.password || item.password,
-    } : item))
-    return { success: true }
-  }, [storedAccounts, user])
-
-  const accounts = useMemo(() => storedAccounts.map(toPublicAccount), [storedAccounts])
   const value = useMemo<AuthContextValue>(() => ({
     user,
+    loading,
     accounts,
     login,
     logout,
     createAccount,
     updateAccount,
+    refreshAccounts,
     manageableRoles: manageableRolesFor(user),
     roleLabel: user ? roleLabels[user.role] : '',
     canManageAccounts: Boolean(user && ['boss', 'hr', 'admin'].includes(user.role)),
     canViewReimbursementStats: Boolean(user && ['finance', 'boss', 'admin'].includes(user.role)),
-  }), [user, accounts, login, logout, createAccount, updateAccount])
+  }), [user, loading, accounts, login, logout, createAccount, updateAccount, refreshAccounts])
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

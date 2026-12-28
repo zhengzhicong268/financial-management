@@ -33,16 +33,18 @@ export default function Reimbursements() {
   const filtered = useMemo(() => reimbursements.filter((item) => (tab === '全部' || item.status === tab) && `${item.title}${item.claimant}${item.status}`.toLowerCase().includes(query.toLowerCase())).sort((a, b) => b.submitDate.localeCompare(a.submitDate)), [reimbursements, tab, query])
   const total = filtered.reduce((sum, item) => sum + reimbursementAmount(item, expenses), 0)
 
+  const isApprover = Boolean(user && ['finance', 'boss'].includes(user.role))
   const canAdvance = (item: Reimbursement) => {
     if (!user) return false
-    if (['待提交', '已驳回'].includes(item.status)) return ['finance', 'boss', 'admin'].includes(user.role) || item.claimant === user.name
-    if (item.status === '审批中') return ['finance', 'boss', 'admin'].includes(user.role)
-    if (item.status === '待打款') return user.role === 'finance' || user.role === 'admin'
+    const isOwner = item.applicantUserId ? item.applicantUserId === user.id : item.claimant === user.name
+    if (['待提交', '已驳回'].includes(item.status)) return isApprover || isOwner
+    if (item.status === '审批中') return isApprover
+    if (item.status === '待打款') return user.role === 'finance'
     return false
   }
 
-  const canReject = (item: Reimbursement) => item.status === '审批中' && Boolean(user && ['finance', 'boss', 'admin'].includes(user.role))
-  const canDelete = (item: Reimbursement) => ['待提交', '已驳回'].includes(item.status) && (user?.role !== 'employee' || item.claimant === user.name)
+  const canReject = (item: Reimbursement) => item.status === '审批中' && isApprover
+  const canDelete = (item: Reimbursement) => ['待提交', '已驳回'].includes(item.status) && Boolean(user && (isApprover || (item.applicantUserId ? item.applicantUserId === user.id : item.claimant === user.name)))
   const actionFor = (item: Reimbursement) => canAdvance(item) ? statusAction(item.status) : undefined
 
   const advance = (item: Reimbursement) => {
@@ -54,25 +56,35 @@ export default function Reimbursements() {
       setSelected(null)
       return
     }
-    advanceReimbursement(item.id)
-    const next = statusAction(item.status)
-    toast.success(next === '通过审批' ? '审批已通过，等待财务线下打款' : '报销单已提交审批')
-    setSelected(null)
+    void (async () => {
+      try {
+        await advanceReimbursement(item.id)
+        const next = statusAction(item.status)
+        toast.success(next === '通过审批' ? '审批已通过，等待财务线下打款' : item.status === '已驳回' ? '已重新整理为待提交' : '报销单已提交审批')
+        setSelected(null)
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : '操作失败')
+      }
+    })()
   }
 
-  const confirmPayment = (event: React.FormEvent) => {
+  const confirmPayment = async (event: React.FormEvent) => {
     event.preventDefault()
-    if (!paying || !user || (user.role !== 'finance' && user.role !== 'admin')) return toast.error('只有财务或最高管理员可以登记打款')
+    if (!paying || !user || user.role !== 'finance') return toast.error('按当前权限规则，只有财务角色可以登记打款')
     if (!paymentForm.paymentDate || !paymentConfirmed) return
-    recordPayment(paying.id, {
-      ...paymentForm,
-      transactionReference: paymentForm.transactionReference.trim(),
-      confirmedBy: user.name,
-      confirmedAt: new Date().toISOString(),
-    })
-    toast.success('线下打款结果已登记，报销单已标记为已报销')
-    setPaying(null)
-    setPaymentConfirmed(false)
+    try {
+      await recordPayment(paying.id, {
+        ...paymentForm,
+        transactionReference: paymentForm.transactionReference.trim(),
+        confirmedBy: user.name,
+        confirmedAt: new Date().toISOString(),
+      })
+      toast.success('线下打款结果已登记到数据库，报销单已标记为已报销')
+      setPaying(null)
+      setPaymentConfirmed(false)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '打款登记失败')
+    }
   }
 
   const exportItems = () => {
@@ -102,14 +114,14 @@ export default function Reimbursements() {
 
     <Dialog open={Boolean(selected)} onOpenChange={(open) => !open && setSelected(null)}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
-        {selected && <><DialogHeader><DialogTitle className="pr-8 font-display text-xl">{selected.title}</DialogTitle><DialogDescription>报销单号 {selected.id}</DialogDescription></DialogHeader>
+        {selected && <><DialogHeader><DialogTitle className="pr-8 font-display text-xl">{selected.title}</DialogTitle><DialogDescription>报销单号 {selected.code || selected.id}</DialogDescription></DialogHeader>
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#f3f7f4] p-4"><div><div className="text-xs text-muted-foreground">报销金额</div><div className="mt-1 font-mono text-2xl font-semibold text-primary">{money(reimbursementAmount(selected, expenses))}</div></div><StatusPill status={selected.status} /></div>
           <div className="grid grid-cols-2 gap-4 text-sm"><div><div className="text-xs text-muted-foreground">报销人</div><div className="mt-1.5 text-ink">{selected.claimant}</div></div><div><div className="text-xs text-muted-foreground">申请日期</div><div className="mt-1.5 text-ink">{selected.submitDate}</div></div></div>
           <div><h3 className="text-sm font-semibold text-ink">费用与票据</h3><div className="mt-2 divide-y divide-border rounded-xl border border-border px-3">{selected.expenseIds.map((id) => { const expense = expenses.find((item) => item.id === id); if (!expense) return null; const invoice = invoices.find((item) => item.id === expense.invoiceId); return <div key={id} className="flex items-center gap-3 py-3 text-sm"><span className="min-w-0 flex-1"><span className="block truncate font-medium text-ink">{expense.title}</span><span className="mt-1 block text-xs text-muted-foreground">{expense.category} · {invoice ? `发票 ${invoice.number}` : '未关联发票'}</span></span><span className="font-mono text-ink">{money(expense.amount)}</span></div>})}</div></div>
           {selected.note && <div className="rounded-lg bg-[#f5f7f6] p-3 text-sm leading-6 text-muted-foreground">{selected.note}</div>}
           {selected.payment && <div className="rounded-xl border border-[#c9dfd0] bg-[#f1f7f3] p-4"><div className="flex items-center gap-2 text-sm font-semibold text-primary"><ShieldCheck className="size-4" />线下打款登记</div><div className="mt-3 grid gap-3 text-sm sm:grid-cols-2"><div><div className="text-xs text-muted-foreground">实际转账日期</div><div className="mt-1 text-ink">{selected.payment.paymentDate}</div></div><div><div className="text-xs text-muted-foreground">付款方式</div><div className="mt-1 text-ink">{selected.payment.paymentMethod}</div></div><div><div className="text-xs text-muted-foreground">银行流水号</div><div className="mt-1 break-all font-mono text-xs text-ink">{selected.payment.transactionReference || '未填写'}</div></div><div><div className="text-xs text-muted-foreground">登记人</div><div className="mt-1 text-ink">{selected.payment.confirmedBy}</div></div></div></div>}
           <div><h3 className="text-sm font-semibold text-ink">处理记录</h3><ol className="mt-3 space-y-0">{selected.history.map((history, index) => <li key={`${history.status}-${index}`} className="relative flex gap-3 pb-5 last:pb-0"><span className={`mt-1 flex size-5 shrink-0 items-center justify-center rounded-full ${history.status === '已驳回' ? 'bg-rose-100 text-rose-700' : 'bg-[#e2efe6] text-primary'}`}>{history.status === '已驳回' ? <XCircle className="size-3.5" /> : <CheckCircle2 className="size-3.5" />}</span><div className="min-w-0 flex-1 border-b border-border pb-4 text-sm last:border-0"><div className="flex flex-wrap justify-between gap-2"><span className="font-medium text-ink">{history.note}</span><span className="text-xs text-muted-foreground">{history.date}</span></div><div className="mt-1 text-xs text-muted-foreground">{history.status}</div></div></li>)}</ol></div>
-          {selected.status === '待打款' && user?.role !== 'finance' && user?.role !== 'admin' && <p className="rounded-lg bg-[#f5f7f6] px-4 py-3 text-sm text-muted-foreground">审批已完成，需由财务在线下银行付款后登记结果。</p>}
+          {selected.status === '待打款' && user?.role !== 'finance' && <p className="rounded-lg bg-[#f5f7f6] px-4 py-3 text-sm text-muted-foreground">审批已完成，需由财务在线下银行付款后登记结果。</p>}
           <DialogFooter className="border-t border-border pt-4 sm:justify-between"><div>{canDelete(selected) && <Button type="button" variant="outline" onClick={() => { setDeleting(selected); setSelected(null) }} className="h-11 border-rose-200 text-rose-700">删除报销单</Button>}</div><div className="flex flex-col-reverse gap-2 sm:flex-row">{canReject(selected) && <Button type="button" variant="outline" onClick={() => { setReason(''); setRejecting(selected); setSelected(null) }} className="h-11 border-rose-200 text-rose-700">驳回补资料</Button>}{actionFor(selected) && <Button type="button" onClick={() => advance(selected)} className="h-11">{actionFor(selected)}</Button>}</div></DialogFooter>
         </>}
       </DialogContent>
@@ -129,8 +141,8 @@ export default function Reimbursements() {
       </DialogContent>
     </Dialog>
 
-    <Dialog open={Boolean(rejecting)} onOpenChange={(open) => !open && setRejecting(null)}><DialogContent className="sm:max-w-md"><DialogHeader><DialogTitle className="font-display">驳回报销单</DialogTitle><DialogDescription>请说明需要补充或修正的内容，原因会写入处理记录。</DialogDescription></DialogHeader><form onSubmit={(event) => { event.preventDefault(); if (!reason.trim()) return; if (rejecting) rejectReimbursement(rejecting.id, reason.trim()); setRejecting(null); setSelected(null); toast.success('已驳回，关联费用可重新整理') }}><label className="text-sm font-medium text-ink">驳回原因<textarea autoFocus required value={reason} onChange={(event) => setReason(event.target.value)} rows={4} className="mt-2 w-full rounded-lg border border-input bg-background p-3 text-sm font-normal outline-none focus-visible:ring-2 focus-visible:ring-ring" placeholder="例如：缺少住宿发票，请补充后重新提交" /></label><DialogFooter className="mt-4"><Button type="button" variant="outline" onClick={() => setRejecting(null)} className="h-11">取消</Button><Button type="submit" disabled={!reason.trim()} className="h-11 bg-rose-700 hover:bg-rose-800">确认驳回</Button></DialogFooter></form></DialogContent></Dialog>
+    <Dialog open={Boolean(rejecting)} onOpenChange={(open) => !open && setRejecting(null)}><DialogContent className="sm:max-w-md"><DialogHeader><DialogTitle className="font-display">驳回报销单</DialogTitle><DialogDescription>请说明需要补充或修正的内容，原因会写入处理记录。</DialogDescription></DialogHeader><form onSubmit={(event) => { event.preventDefault(); if (!reason.trim()) return; if (rejecting) { void (async () => { try { await rejectReimbursement(rejecting.id, reason.trim()); setRejecting(null); setSelected(null); toast.success('已驳回，关联费用已释放可重新整理') } catch (err) { toast.error(err instanceof Error ? err.message : '驳回失败') } })() } }}><label className="text-sm font-medium text-ink">驳回原因<textarea autoFocus required value={reason} onChange={(event) => setReason(event.target.value)} rows={4} className="mt-2 w-full rounded-lg border border-input bg-background p-3 text-sm font-normal outline-none focus-visible:ring-2 focus-visible:ring-ring" placeholder="例如：缺少住宿发票，请补充后重新提交" /></label><DialogFooter className="mt-4"><Button type="button" variant="outline" onClick={() => setRejecting(null)} className="h-11">取消</Button><Button type="submit" disabled={!reason.trim()} className="h-11 bg-rose-700 hover:bg-rose-800">确认驳回</Button></DialogFooter></form></DialogContent></Dialog>
 
-    <AlertDialog open={Boolean(deleting)} onOpenChange={(open) => !open && setDeleting(null)}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>删除这张报销单？</AlertDialogTitle><AlertDialogDescription>关联费用和发票会恢复为未报销状态，可以重新选择并创建报销单。此操作无法撤销。</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel className="h-11">取消</AlertDialogCancel><AlertDialogAction onClick={() => { if (deleting) deleteReimbursement(deleting.id); setDeleting(null); setSelected(null); toast.success('报销单已删除') }} className="h-11 bg-rose-700 hover:bg-rose-800">确认删除</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>
+    <AlertDialog open={Boolean(deleting)} onOpenChange={(open) => !open && setDeleting(null)}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>删除这张报销单？</AlertDialogTitle><AlertDialogDescription>关联费用和发票会恢复为未报销状态，可以重新选择并创建报销单。此操作无法撤销。</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel className="h-11">取消</AlertDialogCancel><AlertDialogAction onClick={() => { void (async () => { if (!deleting) return; try { await deleteReimbursement(deleting.id); setDeleting(null); setSelected(null); toast.success('报销单已删除，关联费用已恢复未报销') } catch (err) { toast.error(err instanceof Error ? err.message : '删除失败'); setDeleting(null) } })() }} className="h-11 bg-rose-700 hover:bg-rose-800">确认删除</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>
   </>
 }
