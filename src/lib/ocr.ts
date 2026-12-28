@@ -53,7 +53,7 @@ export function parseInvoiceText(text: string): Partial<InvoiceDraft> {
     buyerTaxId,
     sellerName,
     sellerTaxId,
-    amount: moneyMatch(compact, [/价税合计[（(]小写[）)]?[^\d-]{0,16}[¥￥]?(-?[\d,]+\.\d{2})/, /价税合计[:：]?\s*[¥￥]?(-?[\d,]+\.\d{2})/, /合计[（(]小写[）)]?[^\d-]{0,16}[¥￥]?(-?[\d,]+\.\d{2})/]),
+    amount: moneyMatch(compact, [/价税合计[（(]小写[）)]?[^\d-]{0,16}[¥￥]?(-?[\d,]+\.\d{2})/, /价税合计[^\d-]{0,24}(-?[\d,]+\.\d{2})/, /价税合计[:：]?\s*[¥￥]?(-?[\d,]+\.\d{2})/, /合计[（(]小写[）)]?[^\d-]{0,16}[¥￥]?(-?[\d,]+\.\d{2})/]),
     taxAmount: moneyMatch(compact, [/合计税额[:：]?\s*[¥￥]?(-?[\d,]+\.\d{2})/, /税额合计[:：]?\s*[¥￥]?(-?[\d,]+\.\d{2})/]),
   }
 }

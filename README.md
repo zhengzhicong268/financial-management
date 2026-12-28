@@ -161,7 +161,7 @@ npm run preview
 
 ## 测试与质量检查
 
-完整的分角色手工验收步骤、预期权限矩阵、数据重置方法、通过标准和缺陷模板见：[《本地测试验收清单》](./TEST_CHECKLIST.md)。
+完整的分角色手工验收步骤、预期权限矩阵、数据重置方法、通过标准和缺陷模板见：[《本地测试验收清单》](./TEST_CHECKLIST.md)。最近一轮执行结果见：[《本地验收报告》](./ACCEPTANCE_REPORT.md)。
 
 基础检查：
 
@@ -220,7 +220,21 @@ npm run preview -- --host 127.0.0.1 --port 7101
 CHROME_PATH="/path/to/chrome" node scripts/verify.mjs
 ```
 
-该脚本还会执行 XML、PDF 文字层和图片 OCR 实测，图片 OCR 可能需要较长时间。两组脚本都要求浏览器能够访问对应预览地址。
+该脚本还会执行 XML、PDF 文字层和图片 OCR 实测，图片 OCR 可能需要较长时间。上述脚本都要求浏览器能够访问对应预览地址。
+
+### 扩展业务验收
+
+```bash
+npm run preview -- --host 127.0.0.1 --port 4173
+```
+
+另开一个终端运行：
+
+```bash
+CHROME_PATH="/path/to/chrome" node scripts/acceptance-extended.mjs
+```
+
+该脚本包含 14 组扩展场景，覆盖费用 CRUD、重复票、超大小限制、驳回回写、统计草稿、备份恢复、关闭并重启浏览器后的持久化、32 个尺寸与页面组合，以及 OCR 金额回归。
 
 ## 项目结构
 

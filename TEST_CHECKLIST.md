@@ -401,6 +401,7 @@ location.reload()
 | `scripts/verify-auth.mjs` | `4173` | 登录、角色差异、五项统计、线下打款登记、移动端布局 |
 | `scripts/verify-accounts.mjs` | `4174` | admin/BOSS/人事账号范围、密码重置、停用、权限拦截和移动卡片 |
 | `scripts/verify.mjs` | `7101` | XML、PDF、图片 OCR、导出、设置、搜索和多尺寸布局 |
+| `scripts/acceptance-extended.mjs` | `4173` | 14 组扩展业务、负面输入、备份恢复、重启持久化、四档尺寸和 OCR 回归 |
 
 启动对应端口后，在另一个终端执行：
 
@@ -408,6 +409,7 @@ location.reload()
 CHROME_PATH="/path/to/chrome" node scripts/verify-auth.mjs
 CHROME_PATH="/path/to/chrome" node scripts/verify-accounts.mjs
 CHROME_PATH="/path/to/chrome" node scripts/verify.mjs
+CHROME_PATH="/path/to/chrome" node scripts/acceptance-extended.mjs
 ```
 
 注意：脚本每次启动独立浏览器上下文，适合验证干净状态；真实用户长期使用还要执行本清单的手工持久化与备份测试。
