@@ -75,6 +75,7 @@
 
 ```text
 test-data/invoice-samples/
+├── manifest.local.csv             # 实际文件路径清单，Git 忽略
 ├── files/                         # 原票，Git 忽略
 │   ├── S001.xml
 │   ├── S011.pdf
@@ -86,7 +87,7 @@ test-data/invoice-samples/
 └── evaluation-report.json         # 本地机器可读输出，Git 忽略
 ```
 
-`files/` 里也可以建立 `original` 与 `derived` 子目录区分原票与变形副本，关键是清单中 `file_name` 相对路径填写一致。
+开始填写前，将 `manifest.template.csv` 复制为 `manifest.local.csv` 再填写实际 `file_name`。`files/` 里也可以建立 `original` 与 `derived` 子目录区分原票与变形副本，关键是清单中 `file_name` 相对路径填写一致。
 
 ### 4.2 真值双人核对流程
 
