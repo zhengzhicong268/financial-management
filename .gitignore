@@ -25,3 +25,10 @@ dist-ssr
 
 # Local verification artifacts
 verification/
+
+# Private invoice samples, ground truth, and local accuracy reports
+test-data/invoice-samples/files/
+test-data/invoice-samples/ground-truth.local.csv
+test-data/invoice-samples/results.local.csv
+test-data/invoice-samples/corrected-results.local.csv
+test-data/invoice-samples/evaluation-report.*

@@ -18,6 +18,7 @@
 - [数据与文件说明](#数据与文件说明)
 - [测试与质量检查](#测试与质量检查)
 - [项目结构](#项目结构)
+- [抽样测试与后端规划文档](#抽样测试与后端规划文档)
 - [当前边界与使用提醒](#当前边界与使用提醒)
 - [项目展望](#项目展望)
 - [当前测试阶段与未来开源说明](#当前测试阶段与未来开源说明)
@@ -241,7 +242,9 @@ CHROME_PATH="/path/to/chrome" node scripts/acceptance-extended.mjs
 ```text
 .
 ├── public/                     # 静态资源与网站图标
-├── scripts/                    # Playwright 浏览器验证脚本
+├── scripts/                    # Playwright 验证与 Python 准确率评估脚本
+├── docs/                       # 测试方案、后端与数据库规划文档
+├── test-data/                  # 样本清单与空白模板（真实票据不提交）
 ├── src/
 │   ├── components/             # 应用外壳、上传及业务弹窗、通用 UI 组件
 │   ├── data/                   # 演示数据
@@ -255,6 +258,13 @@ CHROME_PATH="/path/to/chrome" node scripts/acceptance-extended.mjs
 ├── package.json
 └── README.md
 ```
+
+## 抽样测试与后端规划文档
+
+- [真实发票抽样与识别准确率测试方案](./docs/real-invoice-sampling-plan.md)：50 张主样本 + 10 张探索样本的分层、真值双人核对、严格归一化、字段/全票指标和第一轮门槛。
+- [后端支持与数据库规划](./docs/backend-database-plan.md)：模块化单体、PostgreSQL 表结构、状态机与事务、五种角色服务端权限、账号安全、对象存储、OCR Worker、备份迁移与分阶段路线。
+- 样本清单与模板位于 `test-data/invoice-samples/`；真实原票、真值和本地评估报告已被 `.gitignore` 忽略。
+- 准确率统计脚本：`scripts/evaluate_invoice_samples.py`；自测命令：`python scripts/test_evaluate_invoice_samples.py`。
 
 ## 当前边界与使用提醒
 
