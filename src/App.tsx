@@ -1,0 +1,48 @@
+import { lazy, Suspense } from 'react'
+import { Navigate, Route, Routes } from 'react-router'
+import { Toaster } from 'sonner'
+import { FinanceProvider } from '@/hooks/useFinanceData'
+import { AuthProvider, useAuth } from '@/hooks/useAuth'
+import AppShell from '@/components/AppShell'
+
+const Login = lazy(() => import('@/pages/Login'))
+const Dashboard = lazy(() => import('@/pages/Dashboard'))
+const Invoices = lazy(() => import('@/pages/Invoices'))
+const Expenses = lazy(() => import('@/pages/Expenses'))
+const Reimbursements = lazy(() => import('@/pages/Reimbursements'))
+const ReimbursementStats = lazy(() => import('@/pages/ReimbursementStats'))
+const Reports = lazy(() => import('@/pages/Reports'))
+const Settings = lazy(() => import('@/pages/Settings'))
+
+function AppRoutes() {
+  const { user, canViewReimbursementStats } = useAuth()
+
+  return (
+    <Suspense fallback={<div role="status" className="flex min-h-[100dvh] items-center justify-center bg-[#f5f7f6] text-sm text-muted-foreground">正在加载工作区…</div>}>
+      <Routes>
+        <Route path="/login" element={user ? <Navigate to="/" replace /> : <Login />} />
+        <Route element={user ? <AppShell /> : <Navigate to="/login" replace />}>
+          <Route path="/" element={<Dashboard />} />
+          <Route path="/invoices" element={<Invoices />} />
+          <Route path="/expenses" element={<Expenses />} />
+          <Route path="/reimbursements" element={<Reimbursements />} />
+          <Route path="/reimbursement-stats" element={canViewReimbursementStats ? <ReimbursementStats /> : <Navigate to="/" replace />} />
+          <Route path="/reports" element={<Reports />} />
+          <Route path="/settings" element={<Settings />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Route>
+      </Routes>
+    </Suspense>
+  )
+}
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <FinanceProvider>
+        <AppRoutes />
+        <Toaster position="bottom-right" richColors closeButton toastOptions={{ className: 'font-sans' }} />
+      </FinanceProvider>
+    </AuthProvider>
+  )
+}

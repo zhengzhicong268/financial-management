@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Invoice>
+  <fphm>26110000000000991234</fphm>
+  <kprq>2026-12-28</kprq>
+  <gmfmc>澄川科技有限公司</gmfmc>
+  <gmfnsrsbh>91310115MA1K4X8W6P</gmfnsrsbh>
+  <xsfmc>上海测试印刷服务有限公司</xsfmc>
+  <xsfnsrsbh>91310115TEST9W6P</xsfnsrsbh>
+  <jshj>666.80</jshj>
+  <hjse>37.69</hjse>
+  <invoiceType>电子发票（普通发票）</invoiceType>
+</Invoice>

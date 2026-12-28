@@ -1,0 +1,117 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 0.985 0.006 145;
+    --foreground: 0.26 0.025 155;
+    --card: 0.99 0.004 145;
+    --card-foreground: 0.26 0.025 155;
+    --popover: 0.99 0.004 145;
+    --popover-foreground: 0.26 0.025 155;
+    --primary: 0.43 0.085 158;
+    --primary-foreground: 0.98 0.008 145;
+    --secondary: 0.94 0.016 150;
+    --secondary-foreground: 0.32 0.05 155;
+    --muted: 0.955 0.009 145;
+    --muted-foreground: 0.44 0.018 150;
+    --accent: 0.94 0.022 150;
+    --accent-foreground: 0.32 0.05 155;
+    --destructive: 0.51 0.19 24;
+    --destructive-foreground: 0.98 0.005 20;
+    --border: 0.89 0.014 145;
+    --input: 0.84 0.018 145;
+    --ring: 0.43 0.085 158;
+    --radius: 0.75rem;
+    --sidebar-background: 0.29 0.065 158;
+    --sidebar-foreground: 0.9 0.015 150;
+    --sidebar-primary: 0.76 0.09 150;
+    --sidebar-primary-foreground: 0.25 0.06 158;
+    --sidebar-accent: 0.34 0.06 158;
+    --sidebar-accent-foreground: 0.97 0.008 145;
+    --sidebar-border: 0.4 0.04 158;
+    --sidebar-ring: 0.76 0.09 150;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  html {
+    color-scheme: light;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply m-0 bg-background text-foreground antialiased;
+    min-width: 320px;
+    min-height: 100dvh;
+    font-family: "Noto Sans SC", "Source Han Sans SC", "Microsoft YaHei", "PingFang SC", sans-serif;
+    font-size: 16px;
+    line-height: 1.6;
+  }
+
+  button, a, input, select, textarea, summary {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button, [role="button"], summary, select {
+    cursor: pointer;
+  }
+
+  button:disabled, [role="button"][aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: "Noto Serif SC", "Source Han Serif SC", "Songti SC", STSong, serif;
+    text-wrap: balance;
+  }
+
+  .font-mono, input[type="month"], input[type="date"] {
+    font-variant-numeric: tabular-nums;
+  }
+
+  ::selection {
+    background: oklch(0.86 0.05 150);
+    color: oklch(0.25 0.04 158);
+  }
+
+  :focus-visible {
+    outline-color: oklch(var(--ring));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media print {
+  aside, header, button, input[type="month"] {
+    display: none !important;
+  }
+
+  .lg\:pl-60 {
+    padding-left: 0 !important;
+  }
+
+  main {
+    max-width: none !important;
+    padding: 0 !important;
+  }
+
+  section, .rounded-2xl {
+    break-inside: avoid;
+    box-shadow: none !important;
+  }
+
+  body {
+    background: white;
+  }
+}

@@ -1,0 +1,172 @@
+import { useEffect, useRef, useState, type DragEvent } from 'react'
+import { Check, FileText, Image, LoaderCircle, ScanText, ShieldCheck, UploadCloud } from 'lucide-react'
+import { toast } from 'sonner'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Field } from '@/components/shared'
+import { useFinance } from '@/hooks/useFinanceData'
+import { categories, invoiceKey, normalizeTaxId } from '@/lib/finance'
+import { emptyInvoiceDraft, extractInvoiceFile, parseInvoiceText } from '@/lib/ocr'
+import { cn } from '@/lib/utils'
+import type { InvoiceDraft } from '@/types'
+
+interface Props {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}
+
+export default function InvoiceUploadDialog({ open, onOpenChange }: Props) {
+  const { settings, invoices, addInvoice, addExpense } = useFinance()
+  const [draft, setDraft] = useState<InvoiceDraft>(() => emptyInvoiceDraft(settings))
+  const [stage, setStage] = useState<'upload' | 'review'>('upload')
+  const [loading, setLoading] = useState(false)
+  const [progress, setProgress] = useState({ message: '', value: 0 })
+  const [error, setError] = useState('')
+  const [previewUrl, setPreviewUrl] = useState('')
+  const [createExpense, setCreateExpense] = useState(true)
+  const [dragging, setDragging] = useState(false)
+  const [showRawText, setShowRawText] = useState(false)
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (!open) {
+      setStage('upload')
+      setDraft(emptyInvoiceDraft(settings))
+      setError('')
+      setLoading(false)
+      setShowRawText(false)
+      if (previewUrl) URL.revokeObjectURL(previewUrl)
+      setPreviewUrl('')
+    }
+  }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const setField = (field: keyof InvoiceDraft, value: string) => setDraft((current) => ({ ...current, [field]: value }))
+
+  const processFile = async (file?: File) => {
+    if (!file) return
+    setLoading(true)
+    setError('')
+    setProgress({ message: '准备读取文件', value: 5 })
+    try {
+      const result = await extractInvoiceFile(file, (message, value) => setProgress({ message, value }))
+      const parsed = parseInvoiceText(result.text)
+      setDraft({ ...emptyInvoiceDraft(settings), ...parsed, fileName: file.name, rawText: result.text, source: result.source })
+      if (previewUrl) URL.revokeObjectURL(previewUrl)
+      setPreviewUrl(file.type.startsWith('image/') ? URL.createObjectURL(file) : '')
+      setStage('review')
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : '文件识别失败，请重试')
+    } finally {
+      setLoading(false)
+      if (inputRef.current) inputRef.current.value = ''
+    }
+  }
+
+  const onDrop = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault()
+    setDragging(false)
+    if (!loading) void processFile(event.dataTransfer.files[0])
+  }
+
+  const manualEntry = () => {
+    setDraft(emptyInvoiceDraft(settings))
+    setPreviewUrl('')
+    setStage('review')
+    setError('')
+  }
+
+  const reparseRawText = () => {
+    const parsed = parseInvoiceText(draft.rawText)
+    setDraft((current) => ({ ...current, ...parsed }))
+    toast.success('已根据文字重新提取字段，请核对')
+  }
+
+  const duplicate = draft.number && invoices.some((item) => invoiceKey(item) === invoiceKey(draft))
+  const taxMismatch = draft.buyerTaxId && normalizeTaxId(draft.buyerTaxId) !== normalizeTaxId(settings.taxId)
+  const nameMismatch = draft.buyerName && draft.buyerName.trim() !== settings.companyName.trim()
+
+  const submit = (event: React.FormEvent) => {
+    event.preventDefault()
+    setError('')
+    if (!/^\d{8}$|^\d{20}$/.test(draft.number)) return setError('请输入 8 位传统发票号码或 20 位数电票号码')
+    if (!draft.sellerName.trim()) return setError('请填写销售方公司名称')
+    if (!draft.buyerName.trim()) return setError('请填写购买方公司名称')
+    if (!draft.date) return setError('请选择开票日期')
+    if (!draft.amount || Number(draft.amount) <= 0) return setError('价税合计必须大于 0')
+    const result = addInvoice({
+      ...draft,
+      number: draft.number.trim(), code: draft.code.trim(), sellerName: draft.sellerName.trim(), buyerName: draft.buyerName.trim(),
+      buyerTaxId: normalizeTaxId(draft.buyerTaxId), sellerTaxId: normalizeTaxId(draft.sellerTaxId), amount: Number(draft.amount),
+      taxAmount: Number(draft.taxAmount || 0), notes: draft.notes.trim(), rawText: draft.rawText,
+    })
+    if (createExpense) {
+      addExpense({ date: draft.date, title: draft.notes.trim() || `${draft.sellerName}发票费用`, amount: Number(draft.amount), category: draft.category, paymentMethod: '员工垫付', vendor: draft.sellerName.trim(), invoiceId: result.invoice.id, notes: '由发票自动关联' })
+    }
+    toast.success(result.duplicate ? '已保存，请处理重复发票提醒' : createExpense ? '发票与费用已保存并关联' : '发票已保存')
+    onOpenChange(false)
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={(value) => { if (!loading) onOpenChange(value) }}>
+      <DialogContent className={cn('max-h-[92dvh] overflow-y-auto', stage === 'review' ? 'sm:max-w-4xl' : 'sm:max-w-xl')} showCloseButton={!loading}>
+        <DialogHeader>
+          <DialogTitle className="font-display text-xl">{stage === 'upload' ? '添加一张发票' : '确认识别结果'}</DialogTitle>
+          <DialogDescription>{stage === 'upload' ? '电子发票优先读取文字层，图片和扫描件使用浏览器本地 OCR。' : '识别可能有误，请对照原票确认后再保存。'}</DialogDescription>
+        </DialogHeader>
+
+        {stage === 'upload' && <>
+          <div onDragOver={(event) => { event.preventDefault(); setDragging(true) }} onDragLeave={() => setDragging(false)} onDrop={onDrop} className={cn('rounded-2xl border border-dashed border-[#b8c9be] bg-[#f7faf8] px-6 py-10 text-center transition-colors', dragging && 'border-primary bg-[#eaf3ed]')}>
+            {loading ? <div className="py-4"><LoaderCircle className="mx-auto size-9 animate-spin text-primary" /><h3 className="mt-5 text-base font-semibold text-ink">{progress.message}</h3><div className="mx-auto mt-4 h-1.5 max-w-64 overflow-hidden rounded-full bg-[#dfe8e2]"><div className="h-full rounded-full bg-primary transition-[width]" style={{ width: `${Math.min(progress.value, 100)}%` }} /></div><p className="mt-3 text-xs text-muted-foreground">{Math.round(progress.value)}% · 首次图片识别需要下载语言模型</p></div> : <>
+              <div className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-[#e3eee7] text-primary"><UploadCloud className="size-7" strokeWidth={1.6} /></div>
+              <h3 className="mt-5 text-base font-semibold text-ink">拖入发票文件，或选择本地文件</h3>
+              <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-muted-foreground">支持 PDF、XML、JPG、PNG、WebP、BMP，单个文件不超过 10 MB。PDF 文字层和 XML 通常比拍照识别更准确。</p>
+              <Button type="button" onClick={() => inputRef.current?.click()} className="mt-5 h-11 rounded-lg px-5"><ScanText />选择并识别发票</Button>
+              <input ref={inputRef} type="file" accept=".pdf,.xml,.jpg,.jpeg,.png,.webp,.bmp,image/*" className="hidden" onChange={(event) => void processFile(event.target.files?.[0])} />
+            </>}
+          </div>
+          {error && <div role="alert" className="rounded-lg bg-rose-50 px-4 py-3 text-sm leading-6 text-rose-800">{error}</div>}
+          <div className="flex flex-col gap-3 rounded-xl bg-[#f5f7f6] p-4 text-xs leading-5 text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
+            <span className="flex items-start gap-2"><ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" />文件仅在当前浏览器中解析，不会上传到外部服务器。此原型不保存原始附件。</span>
+            <button type="button" onClick={manualEntry} disabled={loading} className="min-h-11 shrink-0 cursor-pointer rounded-lg px-3 text-sm font-medium text-primary hover:bg-accent disabled:opacity-50">手动录入</button>
+          </div>
+        </>}
+
+        {stage === 'review' && <form onSubmit={submit} className="space-y-5">
+          <div className="grid gap-5 lg:grid-cols-[minmax(0,0.72fr)_minmax(0,1.28fr)]">
+            <div>
+              {previewUrl ? <img src={previewUrl} alt="待确认的发票原始图片" className="max-h-72 w-full rounded-xl border border-border object-contain" /> : <div className="flex min-h-44 flex-col items-center justify-center rounded-xl border border-border bg-[#f5f7f6] p-6 text-center"><FileText className="size-9 text-primary/60" /><p className="mt-3 break-all text-sm font-medium text-ink">{draft.fileName || '手工录入发票'}</p><p className="mt-2 text-xs text-muted-foreground">{draft.source}</p></div>}
+              <div className="mt-3 rounded-lg bg-[#edf5ef] px-3 py-2.5 text-xs leading-5 text-[#245540]"><span className="font-semibold">识别方式：</span>{draft.source}<br />OCR 结果不代表发票已经税务验真。</div>
+              {draft.rawText && <button type="button" onClick={() => setShowRawText(!showRawText)} className="mt-2 flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-lg px-3 text-left text-sm text-primary hover:bg-accent"><Image className="size-4" />{showRawText ? '收起识别原文' : '查看识别原文'}</button>}
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="发票号码"><Input required value={draft.number} onChange={(event) => setField('number', event.target.value.replace(/\D/g, '').slice(0, 20))} className="h-11 font-mono" placeholder="8 位或 20 位号码" /></Field>
+              <Field label="发票代码（数电票可留空）"><Input value={draft.code} onChange={(event) => setField('code', event.target.value.replace(/\D/g, '').slice(0, 12))} className="h-11 font-mono" /></Field>
+              <Field label="开票日期"><Input required type="date" value={draft.date} onChange={(event) => setField('date', event.target.value)} className="h-11" /></Field>
+              <Field label="发票类型"><select value={draft.type} onChange={(event) => setField('type', event.target.value)} className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"><option>电子发票（普通发票）</option><option>电子发票（增值税专用发票）</option><option>航空运输电子客票行程单</option><option>铁路电子客票</option><option>出租车发票</option><option>其他发票</option></select></Field>
+              <Field label="购买方名称"><Input required value={draft.buyerName} onChange={(event) => setField('buyerName', event.target.value)} className="h-11" /></Field>
+              <Field label="购买方税号"><Input value={draft.buyerTaxId} onChange={(event) => setField('buyerTaxId', event.target.value.toUpperCase())} className="h-11 font-mono" /></Field>
+              <Field label="销售方名称"><Input required value={draft.sellerName} onChange={(event) => setField('sellerName', event.target.value)} className="h-11" /></Field>
+              <Field label="销售方税号"><Input value={draft.sellerTaxId} onChange={(event) => setField('sellerTaxId', event.target.value.toUpperCase())} className="h-11 font-mono" /></Field>
+              <Field label="价税合计（元）"><Input required type="number" min="0.01" step="0.01" value={draft.amount} onChange={(event) => setField('amount', event.target.value)} className="h-11 font-mono" /></Field>
+              <Field label="税额（元）"><Input type="number" min="0" step="0.01" value={draft.taxAmount} onChange={(event) => setField('taxAmount', event.target.value)} className="h-11 font-mono" /></Field>
+              <Field label="费用类别"><select value={draft.category} onChange={(event) => setField('category', event.target.value)} className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">{categories.map((category) => <option key={category}>{category}</option>)}</select></Field>
+              <Field label="费用说明"><Input value={draft.notes} onChange={(event) => setField('notes', event.target.value)} className="h-11" placeholder="例如：客户拜访住宿" /></Field>
+            </div>
+          </div>
+          {showRawText && <div><div className="mb-2 flex items-center justify-between"><span className="text-sm font-medium">识别原文（可粘贴发票文字后重新提取）</span><Button type="button" variant="outline" onClick={reparseRawText} className="h-10">重新提取字段</Button></div><textarea value={draft.rawText} onChange={(event) => setField('rawText', event.target.value)} rows={7} className="w-full resize-y rounded-lg border border-input bg-background p-3 font-mono text-xs leading-5 outline-none focus-visible:ring-2 focus-visible:ring-ring" /></div>}
+          {(duplicate || taxMismatch || nameMismatch) && <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+            {duplicate && <p>检测到相同发票代码与号码，保存后请在发票列表中复核是否重复。</p>}
+            {taxMismatch && <p>购买方税号与企业设置“{settings.taxId}”不一致，请检查是否识别错误或抬头开错。</p>}
+            {nameMismatch && <p>购买方名称与企业设置“{settings.companyName}”不一致，请对照原票确认。</p>}
+          </div>}
+          {error && <p role="alert" className="rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-800">{error}</p>}
+          <div className="flex flex-col gap-3 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">
+            <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm text-ink"><input type="checkbox" checked={createExpense} onChange={(event) => setCreateExpense(event.target.checked)} className="size-4 accent-[#176344]" /><span className="flex items-center gap-1.5"><Check className="size-4 text-primary" />同时新增一笔关联费用</span></label>
+            <div className="flex gap-2"><Button type="button" variant="outline" onClick={() => setStage('upload')} className="h-11">重新选择</Button><Button type="submit" className="h-11 px-5">确认并保存</Button></div>
+          </div>
+        </form>}
+      </DialogContent>
+    </Dialog>
+  )
+}
