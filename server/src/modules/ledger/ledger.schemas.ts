@@ -10,7 +10,7 @@ const centsCheck = (value: number) => Math.abs(value * 100 - Math.round(value * 
 const positiveAmount = z.number().finite().positive('金额必须大于 0').max(100_000_000, '单笔金额超出允许上限').refine(centsCheck, '金额最多保留两位小数')
 const taxAmount = z.number().finite().min(0, '税额不能小于 0').max(100_000_000).refine(centsCheck, '税额最多保留两位小数')
 
-export const invoiceSourceSchema = z.enum(['PDF文字层', '图片OCR', 'XML解析', '手工录入', '演示数据'])
+export const invoiceSourceSchema = z.enum(['PDF文字层', '图片OCR', 'XML解析', 'OFD版面解析', '手工录入', '演示数据'])
 
 export const createInvoiceSchema = z.object({
   direction: z.enum(['INBOUND', 'OUTBOUND']).default('INBOUND'),

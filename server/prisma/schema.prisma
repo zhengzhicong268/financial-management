@@ -31,6 +31,7 @@ enum InvoiceSource {
   PDF_OCR
   IMAGE_OCR
   XML
+  OFD
   MANUAL
   LEGACY_IMPORT
 }
@@ -483,6 +484,31 @@ model CashFlowEntry {
   @@unique([companyId, sourceType, sourceId])
   @@index([companyId, entryDate])
   @@map("cash_flow_entries")
+}
+
+model BankStatementLine {
+  id             String    @id @default(uuid()) @db.Uuid
+  companyId      String    @db.Uuid
+  tradeDate      DateTime  @db.Date
+  summary        String    @default("")
+  counterparty   String    @default("")
+  direction      String
+  amountCents    BigInt
+  balanceCents   BigInt?
+  serialNo       String    @default("")
+  lineHash       String
+  sourceFileName String    @default("")
+  reconciled     Boolean   @default(false)
+  matchedEntryId String?
+  matchNote      String    @default("")
+  createdById    String    @db.Uuid
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@unique([companyId, lineHash])
+  @@index([companyId, tradeDate])
+  @@index([companyId, reconciled])
+  @@map("bank_statement_lines")
 }
 
 model Notification {

@@ -104,7 +104,7 @@ export default function InvoiceUploadDialog({ open, onOpenChange }: Props) {
       input.setAttribute('accept', 'image/*')
     } else {
       input.removeAttribute('capture')
-      input.setAttribute('accept', '.pdf,.xml,.jpg,.jpeg,.png,.webp,.bmp,image/*')
+      input.setAttribute('accept', '.pdf,.ofd,.xml,.jpg,.jpeg,.png,.webp,.bmp,image/*')
     }
     input.click()
   }
@@ -233,12 +233,12 @@ export default function InvoiceUploadDialog({ open, onOpenChange }: Props) {
             {loading ? <div className="py-4"><LoaderCircle className="mx-auto size-9 animate-spin text-primary" /><h3 className="mt-5 text-base font-semibold text-ink">{progress.message}</h3><div className="mx-auto mt-4 h-1.5 max-w-64 overflow-hidden rounded-full bg-[#dfe8e2]"><div className="h-full rounded-full bg-primary transition-[width]" style={{ width: `${Math.min(progress.value, 100)}%` }} /></div><p className="mt-3 text-xs text-muted-foreground">{Math.round(progress.value)}% · 首次图片识别需要下载语言模型</p></div> : <>
               <div className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-[#e3eee7] text-primary"><UploadCloud className="size-7" strokeWidth={1.6} /></div>
               <h3 className="mt-5 text-base font-semibold text-ink">拍一张发票，或选择本地文件</h3>
-              <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-muted-foreground">支持 PDF、XML、JPG、PNG、WebP、BMP，单个文件不超过 10 MB。超大手机原图会自动压缩后再上传；支持一次选多张依次识别。</p>
+              <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-muted-foreground">支持 PDF、OFD、XML、JPG、PNG、WebP、BMP，单个文件不超过 10 MB。超大手机原图会自动压缩后再上传；支持一次选多张依次识别。</p>
               <div className="mt-5 flex flex-col items-center justify-center gap-3 sm:flex-row">
                 <Button type="button" onClick={() => openPicker(true)} className="h-11 w-full rounded-lg px-5 sm:w-auto"><Camera />拍照识别发票</Button>
                 <Button type="button" variant="outline" onClick={() => openPicker(false)} className="h-11 w-full rounded-lg bg-white px-5 sm:w-auto"><ScanText />选择并识别发票</Button>
               </div>
-              <input ref={inputRef} type="file" multiple accept=".pdf,.xml,.jpg,.jpeg,.png,.webp,.bmp,image/*" className="hidden" onChange={(event) => startBatch(Array.from(event.target.files ?? []))} />
+              <input ref={inputRef} type="file" multiple accept=".pdf,.ofd,.xml,.jpg,.jpeg,.png,.webp,.bmp,image/*" className="hidden" onChange={(event) => startBatch(Array.from(event.target.files ?? []))} />
             </>}
           </div>
           {error && <div role="alert" className="rounded-lg bg-rose-50 px-4 py-3 text-sm leading-6 text-rose-800"><p>{error}</p>{queue.length > 0 && <Button type="button" variant="outline" onClick={skipCurrent} disabled={loading} className="mt-2 h-10 bg-white"><SkipForward />跳过此文件，继续下一张（剩 {queue.length} 张）</Button>}</div>}

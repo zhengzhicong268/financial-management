@@ -345,8 +345,16 @@ export async function extractInvoiceFile(file: File, onProgress: OcrProgress): P
   if (file.size === 0) throw new Error('文件为空，请重新选择')
   if (file.size > MAX_FILE_SIZE) throw new Error('单个文件不能超过 10 MB')
   const extension = file.name.split('.').pop()?.toLowerCase() || ''
-  const supported = ['pdf', 'xml', 'jpg', 'jpeg', 'png', 'webp', 'bmp']
-  if (!supported.includes(extension)) throw new Error('暂支持 PDF、XML、JPG、PNG、WebP 和 BMP 文件')
+  const supported = ['pdf', 'xml', 'ofd', 'jpg', 'jpeg', 'png', 'webp', 'bmp']
+  if (!supported.includes(extension)) throw new Error('暂支持 PDF、OFD、XML、JPG、PNG、WebP 和 BMP 文件')
+
+  if (extension === 'ofd') {
+    onProgress('正在解包 OFD 电子发票并读取版面文字', 45)
+    const { extractOfdTextFromBuffer } = await import('./ofd')
+    const text = extractOfdTextFromBuffer(await file.arrayBuffer())
+    onProgress('OFD 文字提取完成，正在解析字段', 100)
+    return { text, source: 'OFD版面解析' }
+  }
 
   if (extension === 'xml') {
     onProgress('正在解析数电票 XML', 45)

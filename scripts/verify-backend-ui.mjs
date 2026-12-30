@@ -6,6 +6,7 @@ import os from 'node:os'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
+import { zipSync, strToU8 } from 'fflate'
 
 const baseURL = process.env.BASE_URL || 'http://127.0.0.1:5174'
 const output = path.join(process.cwd(), 'verification')
@@ -882,6 +883,71 @@ try {
   await emp.page.getByRole('dialog').getByText('已列入 P2 计划，感谢建议').waitFor({ timeout: 15000 })
   await emp.page.keyboard.press('Escape')
   pass('意见与问题反馈完成员工提交、admin 回复并即时回显给员工的闭环')
+
+  const ofdNumber = `2531${Date.now()}${String(Math.floor(100 + Math.random() * 899))}`
+  const ofdXml = `<ofd:PageContent xmlns:ofd="http://www.ofdspec.org/2013"><ofd:Content><ofd:Layer>
+<ofd:TextObject ID="1" X="80" Y="40"><ofd:TextCode>电子发票（普通发票）</ofd:TextCode></ofd:TextObject>
+<ofd:TextObject ID="2" X="40" Y="80"><ofd:TextCode>发票号码：${ofdNumber}</ofd:TextCode></ofd:TextObject>
+<ofd:TextObject ID="3" X="280" Y="80"><ofd:TextCode>开票日期：2026年12月28日</ofd:TextCode></ofd:TextObject>
+<ofd:TextObject ID="4" X="40" Y="120"><ofd:TextCode>购买方名称：上海云枢科技有限公司</ofd:TextCode></ofd:TextObject>
+<ofd:TextObject ID="5" X="40" Y="150"><ofd:TextCode>统一社会信用代码/纳税人识别号：91310115MA1K4X8W6G</ofd:TextCode></ofd:TextObject>
+<ofd:TextObject ID="6" X="40" Y="180"><ofd:TextCode>销售方名称：上海数电OFD服务有限公司</ofd:TextCode></ofd:TextObject>
+<ofd:TextObject ID="7" X="40" Y="210"><ofd:TextCode>统一社会信用代码/纳税人识别号：91310115MA7F2P8N44</ofd:TextCode></ofd:TextObject>
+<ofd:TextObject ID="8" X="40" Y="250"><ofd:TextCode>价税合计：¥66.50</ofd:TextCode></ofd:TextObject>
+<ofd:TextObject ID="9" X="40" Y="280"><ofd:TextCode>合计税额：3.77</ofd:TextCode></ofd:TextObject>
+</ofd:Layer></ofd:Content></ofd:PageContent>`
+  const ofdArchive = zipSync({ 'OFD.xml': strToU8('<ofd:OFD />'), 'Doc_0/Pages/Page_0/Content.xml': strToU8(ofdXml) })
+  const ofdFilePath = path.join(os.tmpdir(), `mingxi-e2e-${ofdNumber}.ofd`)
+  fs.writeFileSync(ofdFilePath, ofdArchive)
+
+  await fin.page.getByRole('link', { name: '发票管理' }).click()
+  await fin.page.getByRole('button', { name: '上传发票' }).click()
+  await fin.page.locator('input[type=file]').setInputFiles(ofdFilePath)
+  await fin.page.getByRole('heading', { name: '确认识别结果' }).waitFor({ timeout: 20000 })
+  assert((await fin.page.getByLabel('发票号码').inputValue()) === ofdNumber, 'OFD 解析未自动填入正确发票号码')
+  assert((await fin.page.getByLabel('销售方名称').inputValue()) === '上海数电OFD服务有限公司', 'OFD 解析未自动填入销售方名称')
+  assert(Number(await fin.page.getByLabel('价税合计（元）').inputValue()) === 66.5, 'OFD 解析未自动填入正确价税合计')
+  await fin.page.getByRole('button', { name: '确认并保存' }).click()
+  const ofdRow = fin.page.locator('tr', { hasText: ofdNumber }).first()
+  await ofdRow.waitFor({ timeout: 15000 })
+  fs.rmSync(ofdFilePath, { force: true })
+  await ofdRow.getByRole('button', { name: '详情' }).click()
+  await fin.page.getByText('原始发票附件（已存服务器）').waitFor({ timeout: 10000 })
+  await fin.page.getByRole('dialog').getByText(/\.ofd/).first().waitFor()
+  await fin.page.keyboard.press('Escape')
+  await fin.page.getByRole('dialog').waitFor({ state: 'hidden' })
+  pass('上传真实 OFD 包自动解析发票号码/公司/金额入库，OFD 原件通过 PK 校验上传服务器并可下载')
+
+  await fin.page.getByRole('link', { name: '收支台账' }).click()
+  await fin.page.getByRole('heading', { level: 1, name: '收支台账（现金流）' }).waitFor()
+  await fin.page.getByRole('button', { name: '手工记一笔' }).click()
+  await fin.page.getByLabel('金额（元）').fill('234.56')
+  await fin.page.getByLabel('摘要').fill('UI对账测试耗材采购')
+  await fin.page.getByLabel('对方单位 / 个人（选填）').fill('UI对账文具供应商')
+  await fin.page.getByRole('button', { name: '保存入账' }).click()
+  await fin.page.getByText('流水已入账').first().waitFor({ timeout: 15000 })
+  const flowDate = await fin.page.locator('tr', { hasText: 'UI对账测试耗材采购' }).first().innerText()
+  const flowDateMatch = /(\d{4}-\d{2}-\d{2})/.exec(flowDate)
+  assert(Boolean(flowDateMatch), '未在新增台账行读取到入账日期')
+  const flowTradeDate = flowDateMatch[1]
+  const flowMonth = flowTradeDate.slice(0, 7)
+
+  await fin.page.getByRole('tab', { name: '银行流水导入与对账' }).click()
+  await fin.page.getByLabel('银行流水月份筛选').fill(flowMonth)
+  const bankWb = new ExcelJS.Workbook()
+  const bankWs = bankWb.addWorksheet('流水')
+  bankWs.addRow(['交易日期', '摘要', '对方户名', '收入金额', '支出金额', '交易流水号'])
+  bankWs.addRow([flowTradeDate, '网银支付耗材款', 'UI对账文具供应商', '', 234.56, `UI-BANK-${Date.now()}`])
+  const bankPath = path.join(os.tmpdir(), `mingxi-bank-ui-${Date.now()}.xlsx`)
+  fs.writeFileSync(bankPath, Buffer.from(await bankWb.xlsx.writeBuffer()))
+
+  await fin.page.locator('input[type=file][accept=".xlsx,.csv"]').setInputFiles(bankPath)
+  await fin.page.getByRole('heading', { name: '银行流水导入预览' }).waitFor({ timeout: 15000 })
+  await fin.page.getByRole('button', { name: /确认导入选中的 1 笔/ }).click()
+  await fin.page.getByText(/导入完成：新增 1 笔/).first().waitFor({ timeout: 15000 })
+  fs.rmSync(bankPath, { force: true })
+  await fin.page.locator('tr', { hasText: '网银支付耗材款' }).getByText('已对账').first().waitFor({ timeout: 15000 })
+  pass('银行流水 xlsx 上传预览智能匹配台账、确认导入后自动完成线上对账标记（对账不重复入账）')
 
   const allErrors = [...fin.errors, ...emp.errors, ...boss.errors, ...adm.errors, ...pwdUser.errors, ...hr.errors]
   assert(allErrors.length === 0, `浏览器运行期异常：${allErrors.join(' | ')}`)

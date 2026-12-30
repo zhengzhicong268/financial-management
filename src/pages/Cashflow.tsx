@@ -8,6 +8,8 @@ import { Input } from '@/components/ui/input'
 import { useAuth } from '@/hooks/useAuth'
 import { apiRequest } from '@/lib/api'
 import { money } from '@/lib/finance'
+import BankReconciliationPanel from '@/components/BankReconciliationPanel'
+import { cn } from '@/lib/utils'
 
 interface FlowItem {
   id: string; direction: 'INCOME' | 'EXPENSE'; amount: number; entryDate: string; category: string; title: string
@@ -18,7 +20,7 @@ interface FlowResponse {
   summary: { income: number; expense: number; balance: number; autoExpense: number; manualExpense: number }
 }
 
-export default function Cashflow() {
+function LedgerPanel() {
   const { user } = useAuth()
   const canWrite = Boolean(user && ['finance', 'boss'].includes(user.role))
   const [month, setMonth] = useState(new Date().toISOString().slice(0, 7))
@@ -114,6 +116,22 @@ export default function Cashflow() {
           <DialogFooter><Button type="button" variant="outline" onClick={() => setDeleting(null)}>取消</Button><Button type="button" className="bg-rose-700" onClick={() => { if (!deleting) return; void apiRequest(`/cashflow/${deleting.id}`, { method: 'DELETE' }).then(async () => { setDeleting(null); await load(); toast.success('流水已删除') }).catch((e) => toast.error(e.message)) }}>确认删除</Button></DialogFooter>
         </DialogContent>
       </Dialog>
+    </div>
+  )
+}
+
+export default function Cashflow() {
+  const [tab, setTab] = useState<'ledger' | 'bank'>('ledger')
+  const { user } = useAuth()
+  const canWrite = Boolean(user && ['finance', 'boss'].includes(user.role))
+  return (
+    <div>
+      <div className="mb-5 flex flex-wrap items-center gap-1 rounded-2xl border border-border bg-white p-1.5" role="tablist" aria-label="收支与银行流水切换">
+        {([['ledger', '收支台账明细'], ['bank', '银行流水导入与对账']] as const).map(([key, label]) => (
+          <button type="button" role="tab" aria-selected={tab === key} key={key} onClick={() => setTab(key)} className={cn('min-h-11 rounded-xl px-4 text-sm font-medium transition-colors', tab === key ? 'bg-primary text-white shadow-sm' : 'text-muted-foreground hover:bg-accent hover:text-ink')}>{label}</button>
+        ))}
+      </div>
+      {tab === 'ledger' ? <LedgerPanel /> : <BankReconciliationPanel canWrite={canWrite} />}
     </div>
   )
 }

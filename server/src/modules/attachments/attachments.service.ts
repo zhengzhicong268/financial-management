@@ -33,6 +33,7 @@ const RULES: AllowedTypeRule[] = [
   { extension: 'png', canonicalMime: 'image/png', verifyMagic: (b) => b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) },
   { extension: 'webp', canonicalMime: 'image/webp', verifyMagic: (b) => b.subarray(0, 4).toString('ascii') === 'RIFF' && b.subarray(8, 12).toString('ascii') === 'WEBP' },
   { extension: 'bmp', canonicalMime: 'image/bmp', verifyMagic: (b) => b[0] === 0x42 && b[1] === 0x4d },
+  { extension: 'ofd', canonicalMime: 'application/ofd', verifyMagic: (b) => b.length >= 4 && b[0] === 0x50 && b[1] === 0x4b && b[2] === 0x03 && b[3] === 0x04 },
 ]
 
 function safeOriginalName(input: string): string {
@@ -69,7 +70,7 @@ export class AttachmentsService {
     const originalName = safeOriginalName(input.filename)
     const ext = (originalName.split('.').pop() || '').toLowerCase()
     const rule = RULES.find((r) => r.extension === ext)
-    if (!rule) throw new BadRequestException({ code: 'UNSUPPORTED_FILE_TYPE', message: '仅支持 PDF、XML、JPG、JPEG、PNG、WebP、BMP 格式的发票附件' })
+    if (!rule) throw new BadRequestException({ code: 'UNSUPPORTED_FILE_TYPE', message: '仅支持 PDF、OFD、XML、JPG、JPEG、PNG、WebP、BMP 格式的发票附件' })
     if (!rule.verifyMagic(input.buffer)) {
       throw new BadRequestException({ code: 'FILE_CONTENT_MISMATCH', message: '文件内容与扩展名不符或包含不允许的结构，请上传原始发票文件' })
     }

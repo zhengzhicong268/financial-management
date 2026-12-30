@@ -38,7 +38,7 @@ export class AttachmentsController {
   ) {
     const file = await this.attachments.getAuthorizedFile(auth, id)
     const isXml = file.mimeType === 'application/xml'
-    const disposition = downloadFlag === '1' || isXml ? 'attachment' : 'inline'
+    const disposition = downloadFlag === '1' || isXml || file.mimeType === 'application/ofd' ? 'attachment' : 'inline'
     const asciiFallback = `attachment.${file.fileName.split('.').pop()?.replace(/[^a-zA-Z0-9]/g, '') || 'bin'}`
     reply.header('Content-Type', file.mimeType)
     reply.header('Content-Length', String(file.byteSize))

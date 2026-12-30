@@ -3,7 +3,7 @@ import type { ApiRole } from '../../common/auth.types'
 
 export type FrontReimbursementStatus = '待提交' | '审批中' | '待打款' | '已报销' | '已驳回'
 export type FrontInvoiceStatus = '未报销' | '报销中' | '已报销'
-export type FrontInvoiceSource = 'PDF文字层' | '图片OCR' | 'XML解析' | '手工录入' | '演示数据'
+export type FrontInvoiceSource = 'PDF文字层' | '图片OCR' | 'XML解析' | 'OFD版面解析' | '手工录入' | '演示数据'
 
 export function isApproverRole(role: ApiRole): boolean {
   return role === 'finance' || role === 'boss'
@@ -31,6 +31,7 @@ export function fromDbSource(source: InvoiceSource): FrontInvoiceSource {
     case 'PDF_OCR':
     case 'IMAGE_OCR': return '图片OCR'
     case 'XML': return 'XML解析'
+    case 'OFD': return 'OFD版面解析'
     case 'LEGACY_IMPORT': return '演示数据'
     default: return '手工录入'
   }
@@ -41,6 +42,7 @@ export function toDbSource(source: FrontInvoiceSource): InvoiceSource {
     case 'PDF文字层': return 'PDF_TEXT'
     case '图片OCR': return 'IMAGE_OCR'
     case 'XML解析': return 'XML'
+    case 'OFD版面解析': return 'OFD'
     case '演示数据': return 'LEGACY_IMPORT'
     default: return 'MANUAL'
   }

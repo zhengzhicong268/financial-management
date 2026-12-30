@@ -649,4 +649,53 @@ const payrollWb = new ExcelJS.Workbook()
 await payrollWb.xlsx.load(Buffer.from(await payrollWbRes.arrayBuffer()))
 assert(payrollWb.worksheets.length === 2 && JSON.stringify(payrollWb.worksheets[1].getSheetValues()).includes('本月个税'), '工资导出 Excel 缺少工资条明细工作表')
 
+const bankTemplateRes = await rawApi(finance, 'GET', '/cashflow/bank-statements/template')
+assert(bankTemplateRes.status === 200 && (bankTemplateRes.headers.get('content-type') || '').includes('spreadsheetml'), '下载银行流水导入模板失败')
+
+const bankLedgerEntry = await finance.call('POST', '/cashflow', { direction: 'EXPENSE', amount: 321.45, entryDate: '2026-03-10', category: '办公用品', title: '购买办公耗材', counterparty: '测试文具供应商有限公司' })
+assert(bankLedgerEntry.status === 201 || bankLedgerEntry.status === 200, `创建对账用手工台账失败：${bankLedgerEntry.text}`)
+const bankLedgerId = bankLedgerEntry.json.id
+
+const bankWb = new ExcelJS.Workbook()
+const bankWs = bankWb.addWorksheet('流水')
+bankWs.addRow(['交易日期', '摘要', '对方户名', '收入金额', '支出金额', '余额', '交易流水号'])
+bankWs.addRow(['2026-03-10', '网银支付耗材款', '测试文具供应商有限公司', '', 321.45, 5000, `SER-A-${suffix}`])
+bankWs.addRow(['2026-03-12', '收到客户回款', '测试回款客户有限公司', 1500, '', 6500, `SER-B-${suffix}`])
+const bankFileBuf = Buffer.from(await bankWb.xlsx.writeBuffer())
+const bankFd = new FormData()
+bankFd.append('file', new Blob([bankFileBuf]), '银行流水测试.xlsx')
+const bankPreview = await finance.call('POST', '/cashflow/bank-statements/preview', bankFd)
+assert(bankPreview.status === 201 || bankPreview.status === 200, `银行流水预览失败：${bankPreview.text}`)
+assert(bankPreview.json.totalParsed === 2 && bankPreview.json.newCount === 2 && bankPreview.json.suggestedCount === 1, '银行流水预览计数或智能匹配数不对')
+assert(bankPreview.json.rows[0].suggestedEntryId === bankLedgerId, '银行流水未智能匹配到金额与日期一致的台账记录')
+
+const bankImportBody = {
+  fileName: '银行流水测试.xlsx',
+  rows: bankPreview.json.rows.map((r) => ({ tradeDate: r.tradeDate, summary: r.summary, counterparty: r.counterparty, direction: r.direction, amount: r.amount, balance: r.balance, serialNo: r.serialNo, selectedEntryId: r.suggestedEntryId })),
+}
+const bankImp1 = await finance.call('POST', '/cashflow/bank-statements/import', bankImportBody)
+assert((bankImp1.status === 200 || bankImp1.status === 201) && bankImp1.json.imported === 2 && bankImp1.json.matched === 1 && bankImp1.json.duplicatesSkipped === 0, `银行流水首次导入结果异常：${bankImp1.text}`)
+const bankImp2 = await finance.call('POST', '/cashflow/bank-statements/import', bankImportBody)
+assert(bankImp2.json.imported === 0 && bankImp2.json.duplicatesSkipped === 2, '重复导入同一银行流水未被幂等跳过')
+
+const bankList1 = await finance.call('GET', '/cashflow/bank-statements?month=2026-03')
+assert(bankList1.status === 200 && bankList1.json.summary.matchedCount === 1 && bankList1.json.summary.unmatchedCount === 1, '银行流水列表对账汇总不正确')
+const unmatchedBankLine = bankList1.json.items.find((i) => !i.reconciled)
+const mismatchMatch = await finance.call('POST', `/cashflow/bank-statements/${unmatchedBankLine.id}/reconcile`, { entryId: bankLedgerId })
+assert(mismatchMatch.status === 400, '金额不一致的银行流水与台账不应允许对账成功')
+
+const matchIncomeLedger = await finance.call('POST', '/cashflow', { direction: 'INCOME', amount: 1500, entryDate: '2026-03-12', category: '销售收入', title: '客户货款', counterparty: '测试回款客户有限公司' })
+const manualMatch = await finance.call('POST', `/cashflow/bank-statements/${unmatchedBankLine.id}/reconcile`, { entryId: matchIncomeLedger.json.id })
+assert(manualMatch.status === 200 || manualMatch.status === 201, `人工指定对账失败：${manualMatch.text}`)
+const bankList2 = await finance.call('GET', '/cashflow/bank-statements?month=2026-03&status=MATCHED')
+assert(bankList2.json.summary.count === 2 && bankList2.json.summary.matchedCount === 2, '人工对账后 MATCHED 筛选结果不正确')
+const unMatchRes = await finance.call('POST', `/cashflow/bank-statements/${unmatchedBankLine.id}/reconcile`, { entryId: null })
+assert((unMatchRes.status === 200 || unMatchRes.status === 201) && (await finance.call('GET', '/cashflow/bank-statements?month=2026-03&status=UNMATCHED')).json.summary.count === 1, '取消对账后未对账数量未恢复')
+
+assert((await smEmp1.call('GET', '/cashflow/bank-statements')).status === 403, '普通员工不应查看银行流水对账')
+assert((await admin.call('GET', '/cashflow/bank-statements')).status === 200, 'admin 应可只读核查银行流水')
+assert((await admin.call('POST', '/cashflow/bank-statements/import', bankImportBody)).status === 403, 'admin 不应执行银行流水写入')
+const bankAfter = await finance.call('GET', '/cashflow?month=2026-03')
+assert(bankAfter.json.items.filter((i) => i.amount === 321.45 || i.amount === 1500).length === 2, '银行流水对账过程不应重复生成或篡改收支台账金额')
+
 console.log(`API_LEDGER_SMOKE_PASS checks=${checks} company=${boot.json.company.name} invoice=${invoiceId} paidReimbursement=${rid}`)

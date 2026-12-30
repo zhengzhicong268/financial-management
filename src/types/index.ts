@@ -49,7 +49,7 @@ export interface Invoice {
   category: string
   status: InvoiceStatus
   reimbursementId?: string
-  source: 'PDF文字层' | '图片OCR' | 'XML解析' | '手工录入' | '演示数据'
+  source: 'PDF文字层' | '图片OCR' | 'XML解析' | 'OFD版面解析' | '手工录入' | '演示数据'
   creatorName?: string
   fileName: string
   attachments?: InvoiceAttachmentMeta[]
