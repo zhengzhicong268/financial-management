@@ -648,13 +648,13 @@ npm run test:e2e
 ### 开源生态规划
 
 - 许可证文本及配套贡献政策、安全漏洞披露机制、持续集成（CI）与自动化合规检查脚本均已纳入版本库。
-- 已配置 GitHub Actions 持续集成工作流（`.github/workflows/ci.yml`），涵盖静态代码检查、单元测试、前后端构建及基于 PostgreSQL 16 容器的全栈端到端测试；仓库同步至 GitHub 后自动生效。
+- 已配置 GitHub Actions 持续集成工作流（`.github/workflows/ci.yml`），涵盖静态代码检查、单元测试、前后端构建及基于 PostgreSQL 16 容器的全栈端到端测试，在 GitHub 同步镜像仓库的推送和 Pull Request 中自动运行。
 - 通过代码托管平台议题（Issue）收集小团队用户反馈，保持核心账务功能精简，将行业特定规则设计为可扩展模块。
 - 正式公开操作流程、第三方依赖许可证合规注意事项及版本发布清单见 [`docs/open-source-plan.md`](./docs/open-source-plan.md)。
 
 ## 许可证与开源发布说明
 
-本仓库已对外公开源代码（主仓库：`https://gitee.com/earth-swimming-sharks/financial-management`）。所有访问、复制、使用、修改或分发本仓库代码的行为，均须遵守根目录 [`LICENSE`](./LICENSE) 所载许可条款；未满足许可条件的使用主体不享有任何授权。
+本仓库已对外公开源代码：Gitee 主仓库为 `https://gitee.com/earth-swimming-sharks/financial-management`，GitHub 同步镜像为 `https://github.com/zhengzhicong268/financial-management`。所有访问、复制、使用、修改或分发本仓库代码的行为，均须遵守根目录 [`LICENSE`](./LICENSE) 所载许可条款；未满足许可条件的使用主体不享有任何授权。
 
 提交发布候选代码前，建议执行以下质量与合规检查：
 

@@ -1,6 +1,6 @@
 # 明晰财务开源（源码公开）路线图与许可合规方案
 
-> 文档说明：本文档载明本软件的许可证方案、源码公开前的安全与合规审查结果、首次公开发布流程记录及公开后的维护策略。主仓库地址：`https://gitee.com/earth-swimming-sharks/financial-management`。
+> 文档说明：本文档载明本软件的许可证方案、源码公开前的安全与合规审查结果、首次公开发布流程记录及公开后的维护策略。Gitee 主仓库：`https://gitee.com/earth-swimming-sharks/financial-management`；GitHub 同步镜像：`https://github.com/zhengzhicong268/financial-management`。
 
 ## 1. 项目定位与业务边界声明
 
@@ -65,7 +65,7 @@
 
 ## 5. 公开后的维护与合规策略
 
-- **双仓同步策略**：若 Gitee 为主仓、GitHub 为镜像，约定所有 Pull Request 仅合入主仓库，镜像仓库仅执行只读同步并在显著位置标注同步源地址，以避免分支分叉（Divergence）。
+- **双仓同步策略**：Gitee 为主仓（`https://gitee.com/earth-swimming-sharks/financial-management`），GitHub 为同步镜像（`https://github.com/zhengzhicong268/financial-management`）。代码与标签先推送至 Gitee 主仓，再同步到 GitHub 的 `master`；如收到 GitHub Pull Request，优先移植并合入 Gitee 主仓后再同步，避免双仓分支分叉（Divergence）。
 - **安全问题响应**：依据 `SECURITY.md` 披露流程优先处置越权访问、注入及附件泄露等高危漏洞；修复后及时发布补丁版本（Patch Release）并通知自部署用户升级。
 - **数据库迁移兼容**：各正式版本发布须确保 Prisma 迁移文件为增量可重放（Incremental & Reproducible）脚本，禁止修改已对外发布的 `migration.sql`；同步提供升级操作指引（先执行数据库备份，再运行 `migrate deploy`，最后启动新版本后端）。
 - **许可违规处理**：如发现 Claude 用户或模型服务提供方存在超出许可范围的使用行为，依据 `LICENSE` 授权终止与违约条款发出书面停止侵权通知（Cease and Desist Notice），必要时委托知识产权专业律师采取进一步法律救济措施。
