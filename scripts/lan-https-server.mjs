@@ -3,11 +3,13 @@
  * - 同源托管前端生产构建产物 dist/（SPA fallback index.html，含 pdfjs-cmaps / standard_fonts）
  * - 将 /api/* 反向代理到本地后端（默认 http://127.0.0.1:3000），透传 Cookie 与流式 multipart 上传
  * - 转发 X-Forwarded-Proto: https（配合后端 trustProxy 与 COOKIE_SECURE=true 使用）
+ * - 同一端口兼容误输入 http://IP:端口：首字节嗅探，明文 HTTP 自动 302 跳转到 https://，TLS 流量正常转发
  *
  * 启动：npm run start:lan-https（可用 --port 3443 或环境变量 LAN_HTTPS_PORT 指定端口）
  */
 import { createServer as createHttpsServer } from 'node:https'
 import { request as httpRequest } from 'node:http'
+import { createServer as createNetServer, connect as netConnect } from 'node:net'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
@@ -33,27 +35,15 @@ if (!existsSync(path.join(distDir, 'index.html'))) {
 }
 
 const MIME = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.mjs': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.webp': 'image/webp',
-  '.ico': 'image/x-icon',
-  '.woff': 'font/woff',
-  '.woff2': 'font/woff2',
-  '.ttf': 'font/ttf',
-  '.otf': 'font/otf',
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml',
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.ico': 'image/x-icon',
+  '.woff': 'font/woff', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.otf': 'font/otf',
 }
 
 function proxyApi(req, res) {
   const headers = { ...req.headers }
   headers.host = apiTarget.host
-  // 网关已做同源 HTTPS 终止，把 Origin 归一化为后端信任的本地来源，避免 CORS 拒绝局域网 IP 来源
   if (headers.origin) headers.origin = process.env.LAN_PROXY_ORIGIN || 'http://127.0.0.1:5173'
   headers['x-forwarded-proto'] = 'https'
   headers['x-forwarded-host'] = req.headers.host || `127.0.0.1:${port}`
@@ -87,7 +77,6 @@ function serveStatic(req, res) {
     return
   }
   if (!existsSync(filePath) || !statSync(filePath).isFile()) {
-    // 静态资源（带扩展名）找不到返回 404；前端路由回退 index.html
     if (path.extname(rawPath) && !rawPath.endsWith('.html')) {
       res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('Not Found')
       return
@@ -95,24 +84,63 @@ function serveStatic(req, res) {
     filePath = path.join(distDir, 'index.html')
   }
   const ext = path.extname(filePath).toLowerCase()
-  const headers = {
+  res.writeHead(200, {
     'content-type': MIME[ext] || 'application/octet-stream',
     'cache-control': ext === '.html' ? 'no-cache' : 'public, max-age=604800, immutable',
     'x-content-type-options': 'nosniff',
-  }
-  res.writeHead(200, headers)
+  })
   res.end(readFileSync(filePath))
 }
 
-const server = createHttpsServer({ key: readFileSync(keyFile), cert: readFileSync(certFile) }, (req, res) => {
+// 内部 HTTPS 服务只绑定回环临时端口，由外层 net 嗅探器把 TLS 连接原样转发进来
+const httpsApp = createHttpsServer({ key: readFileSync(keyFile), cert: readFileSync(certFile) }, (req, res) => {
   if ((req.url || '').startsWith('/api/')) return proxyApi(req, res)
   return serveStatic(req, res)
 })
 
-server.listen(port, host, () => {
-  const lanIps = Object.values(os.networkInterfaces()).flat().filter((i) => i && i.family === 'IPv4' && !i.internal).map((i) => i.address)
-  console.log(`明晰财务 局域网 HTTPS 网关已启动（后端代理目标：${apiTarget.origin}）`)
-  console.log(`  本机访问：https://127.0.0.1:${port}`)
-  for (const ip of lanIps) console.log(`  局域网访问（手机/其他电脑同一 Wi-Fi 下打开）：https://${ip}:${port}`)
-  console.log('  提示：自签名证书首次打开浏览器会提示“不安全”，点「高级 → 继续前往」即可；正式公网请换用正规 CA 证书。')
+httpsApp.listen(0, '127.0.0.1', () => {
+  const internalTlsPort = httpsApp.address().port
+  const front = createNetServer((client) => {
+    let settled = false
+    const timer = setTimeout(() => { if (!settled) client.destroy() }, 8000)
+    client.once('data', (chunk) => {
+      settled = true
+      clearTimeout(timer)
+      if (chunk[0] === 0x16) {
+        // TLS ClientHello：透明转发给内部 HTTPS 服务
+        client.unshift(chunk)
+        const upstream = netConnect(internalTlsPort, '127.0.0.1')
+        upstream.on('error', () => client.destroy())
+        client.on('error', () => upstream.destroy())
+        client.pipe(upstream)
+        upstream.pipe(client)
+        return
+      }
+      // 明文 HTTP（用户直接输入 IP:端口）：解析 Host 与路径，302 到 https://
+      const text = chunk.toString('latin1')
+      if (/^(GET|POST|HEAD|OPTIONS|PUT|DELETE|PATCH)\s/.test(text)) {
+        const lines = text.split('\r\n')
+        const hostLine = lines.find((l) => l.toLowerCase().startsWith('host:'))
+        const authority = hostLine ? hostLine.slice(5).trim() : `127.0.0.1:${port}`
+        const reqPath = (lines[0].split(' ')[1] || '/').replace(/^https?:\/\/[^/]+/, '')
+        client.end(`HTTP/1.1 302 Found\r\nLocation: https://${authority}${reqPath}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`)
+      } else {
+        client.destroy()
+      }
+    })
+    client.on('error', () => { clearTimeout(timer) })
+  })
+
+  front.listen(port, host, () => {
+    const lanIps = Object.entries(os.networkInterfaces())
+      .filter(([name]) => !/vmware|vbox|virtualbox|hyper-v|wsl|docker|vethernet/i.test(name))
+      .flatMap(([, list]) => list || [])
+      .filter((i) => i && i.family === 'IPv4' && !i.internal)
+      .map((i) => i.address)
+    console.log(`明晰财务 局域网 HTTPS 网关已启动（后端代理目标：${apiTarget.origin}）`)
+    console.log(`  本机访问：https://127.0.0.1:${port}`)
+    for (const ip of lanIps) console.log(`  局域网访问：https://${ip}:${port}（浏览器只输 IP:${port} 也会 302 自动跳到 HTTPS）`)
+    console.log('  注意：若电脑连的是手机热点（如 192.168.43.x 网段），多数手机热点默认开启客户端隔离，同热点下手机无法互访；请改连普通 Wi-Fi 路由器，或使用公网隧道地址。')
+    console.log('  提示：自签名证书首次打开浏览器会提示“不安全”，点「高级 → 继续前往」即可；正式公网请换用正规 CA 证书。')
+  })
 })
