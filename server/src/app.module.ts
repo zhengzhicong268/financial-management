@@ -24,6 +24,7 @@ import { DownloadsModule } from './modules/downloads/downloads.module'
 import { PartnersModule } from './modules/partners/partners.module'
 import { VouchersModule } from './modules/vouchers/vouchers.module'
 import { ApprovalRulesModule } from './modules/approval-rules/approval-rules.module'
+import { DepartmentsModule } from './modules/departments/departments.module'
 
 @Module({
   imports: [
@@ -48,6 +49,7 @@ import { ApprovalRulesModule } from './modules/approval-rules/approval-rules.mod
     PartnersModule,
     VouchersModule,
     ApprovalRulesModule,
+    DepartmentsModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: AuthGuard },

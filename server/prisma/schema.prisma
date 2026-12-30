@@ -84,6 +84,7 @@ model Company {
   idempotencyKeys     IdempotencyKey[]
   repairCases         DataRepairCase[]
   approvalRule        ApprovalRule?
+  departments         Department[]
 
   @@map("companies")
 }
@@ -107,23 +108,43 @@ model User {
   @@map("users")
 }
 
-model Membership {
-  id          String           @id @default(uuid()) @db.Uuid
-  userId      String           @db.Uuid
-  companyId   String           @db.Uuid
-  role        RoleCode
-  status      MembershipStatus @default(ACTIVE)
-  joinedAt    DateTime         @default(now())
-  leftAt      DateTime?
-  createdAt   DateTime         @default(now())
-  updatedAt   DateTime         @updatedAt
+model Department {
+  id          String       @id @default(uuid()) @db.Uuid
+  companyId   String       @db.Uuid
+  name        String
+  active      Boolean      @default(true)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
 
-  user        User             @relation(fields: [userId], references: [id], onDelete: Restrict)
-  company     Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  sessions    AuthSession[]
+  company     Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  memberships Membership[]
+
+  @@unique([companyId, name])
+  @@index([companyId, active])
+  @@map("departments")
+}
+
+model Membership {
+  id                   String           @id @default(uuid()) @db.Uuid
+  userId               String           @db.Uuid
+  companyId            String           @db.Uuid
+  role                 RoleCode
+  status               MembershipStatus @default(ACTIVE)
+  departmentId         String?          @db.Uuid
+  isDepartmentManager  Boolean          @default(false)
+  joinedAt             DateTime         @default(now())
+  leftAt               DateTime?
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+
+  user                 User             @relation(fields: [userId], references: [id], onDelete: Restrict)
+  company              Company          @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  department           Department?      @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  sessions             AuthSession[]
 
   @@unique([companyId, userId])
   @@index([companyId, role, status])
+  @@index([companyId, departmentId, isDepartmentManager])
   @@map("memberships")
 }
 

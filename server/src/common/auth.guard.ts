@@ -63,6 +63,8 @@ export class AuthGuard implements CanActivate {
       name: session.user.displayName,
       role: session.membership.role.toLowerCase() as ApiRole,
       companyName: session.membership.company.name,
+      departmentId: session.membership.departmentId ?? null,
+      isDepartmentManager: session.membership.isDepartmentManager ?? false,
     }
     request.auth = auth
 

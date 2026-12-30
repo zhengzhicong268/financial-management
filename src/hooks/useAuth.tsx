@@ -34,6 +34,8 @@ export interface AccountInput {
   name: string
   password: string
   role: UserRole
+  departmentId?: string | null
+  isDepartmentManager?: boolean
 }
 
 export interface AccountUpdates {
@@ -41,6 +43,8 @@ export interface AccountUpdates {
   role?: UserRole
   password?: string
   active?: boolean
+  departmentId?: string | null
+  isDepartmentManager?: boolean
 }
 
 interface OperationResult {
@@ -72,6 +76,9 @@ interface BackendAccountItem {
   name: string
   role: UserRole
   active: boolean
+  departmentId: string | null
+  departmentName: string | null
+  isDepartmentManager: boolean
   joinedAt: string
 }
 
@@ -108,12 +115,15 @@ function toPublicAccount(item: BackendAccountItem): PublicAccount {
     name: item.name,
     role: item.role,
     active: item.active,
+    departmentId: item.departmentId ?? null,
+    departmentName: item.departmentName ?? null,
+    isDepartmentManager: item.isDepartmentManager ?? false,
     createdAt: item.joinedAt,
   }
 }
 
-function toAuthUser(user: { id: string; username: string; name: string; role: string }): AuthUser {
-  return { id: user.id, username: user.username, name: user.name, role: user.role as UserRole }
+function toAuthUser(user: { id: string; username: string; name: string; role: string; departmentId?: string | null; isDepartmentManager?: boolean }): AuthUser {
+  return { id: user.id, username: user.username, name: user.name, role: user.role as UserRole, departmentId: user.departmentId ?? null, isDepartmentManager: user.isDepartmentManager ?? false }
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -215,6 +225,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (updates.name !== undefined) payload.name = updates.name.trim()
       if (updates.role !== undefined) payload.role = updates.role
       if (updates.active !== undefined) payload.active = updates.active
+      if (updates.departmentId !== undefined) payload.departmentId = updates.departmentId
+      if (updates.isDepartmentManager !== undefined) payload.isDepartmentManager = updates.isDepartmentManager
       if (Object.keys(payload).length) {
         await apiRequest(`/accounts/${target.membershipId}`, { method: 'PATCH', body: payload })
       }

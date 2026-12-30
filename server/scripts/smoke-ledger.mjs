@@ -249,6 +249,39 @@ const hrClient = new Client()
 const hrLogin = await hrClient.call('POST', '/auth/login', { username: 'hruser', password })
 hrClient.csrf = hrLogin.json.csrfToken
 assert(hrLogin.status === 201 || hrLogin.status === 200, '人事账号登录失败')
+
+// 部门模型与部门管理层授权：结构维护、分配、授权、审计字段与停用清理
+assert((await finance.call('POST', '/departments', { name: `财务越权部门-${suffix}` })).status === 403, '财务越权创建部门档案')
+assert((await smEmp1.call('GET', '/departments')).status === 403, '普通员工越权读取部门管理列表')
+const dept1Name = `研发部-${suffix}`
+const dept1Create = await boss.call('POST', '/departments', { name: dept1Name })
+assert(dept1Create.status === 201 && dept1Create.json.active, `BOSS 创建部门失败：${dept1Create.text}`)
+const dept1Id = dept1Create.json.id
+assert((await boss.call('POST', '/departments', { name: dept1Name })).status === 409, '同名部门未被唯一约束拒绝')
+const deptAccount = (await admin.call('GET', '/accounts')).json.find((item) => item.username === `sm-emp1-${suffix}`)
+assert(Boolean(deptAccount?.membershipId), '未找到用于部门测试的员工成员关系')
+const hrAssignDept = await hrClient.call('PATCH', `/accounts/${deptAccount.membershipId}`, { departmentId: dept1Id })
+assert(hrAssignDept.status === 200 && hrAssignDept.json.departmentName === dept1Name && hrAssignDept.json.isDepartmentManager === false, `人事分配员工部门失败：${hrAssignDept.text}`)
+assert((await hrClient.call('PATCH', `/accounts/${deptAccount.membershipId}`, { isDepartmentManager: true })).status === 403, '人事越权授予部门管理层身份')
+const bossGrantManager = await boss.call('PATCH', `/accounts/${deptAccount.membershipId}`, { isDepartmentManager: true })
+assert(bossGrantManager.status === 200 && bossGrantManager.json.isDepartmentManager === true, `BOSS 授权部门管理层失败：${bossGrantManager.text}`)
+const managerSessionUser = (await smEmp1.call('GET', '/auth/me')).json.user
+assert(managerSessionUser.departmentId === dept1Id && managerSessionUser.isDepartmentManager === true, 'AuthContext 未携带最新部门与管理层信息')
+const dept2Name = `${dept1Name}-改`
+const deptRename = await boss.call('PATCH', `/departments/${dept1Id}`, { name: dept2Name })
+assert(deptRename.status === 200 && deptRename.json.name === dept2Name, '部门改名失败')
+assert((await admin.call('GET', '/accounts')).json.find((item) => item.membershipId === deptAccount.membershipId)?.departmentName === dept2Name, '成员列表未同步部门新名称')
+assert((await boss.call('PATCH', `/accounts/${deptAccount.membershipId}`, { departmentId: '00000000-0000-0000-0000-000000000099' })).status === 400, '不存在的部门被错误分配成功')
+const deptDeactivate = await boss.call('DELETE', `/departments/${dept1Id}`)
+assert(deptDeactivate.status === 200 && deptDeactivate.json.active === false, '部门停用失败')
+const afterDeptDisable = (await admin.call('GET', '/accounts')).json.find((item) => item.membershipId === deptAccount.membershipId)
+assert(afterDeptDisable.departmentId === dept1Id && afterDeptDisable.departmentName === dept2Name && afterDeptDisable.isDepartmentManager === false, '停用部门未保留成员归属或清除管理层标记')
+const disabledSessionUser = (await smEmp1.call('GET', '/auth/me')).json.user
+assert(disabledSessionUser.departmentId === dept1Id && disabledSessionUser.isDepartmentManager === false, '部门停用后员工会话授权上下文未更新')
+const editWithUnchangedInactiveDept = await boss.call('PATCH', `/accounts/${deptAccount.membershipId}`, { departmentId: dept1Id, name: afterDeptDisable.name })
+assert(editWithUnchangedInactiveDept.status === 200 && editWithUnchangedInactiveDept.json.departmentId === dept1Id, '原部门未变化时不应因部门已停用阻止其他资料保存')
+assert((await boss.call('PATCH', `/departments/${dept1Id}`, { active: true })).json.active === true, '停用部门恢复失败')
+
 const hrList = await hrClient.call('GET', '/account-requests')
 assert(hrList.status === 200 && hrList.json.some((r) => r.username === reqUsername), '人事看不到已提交的注册申请')
 const hrPendingOnly = await hrClient.call('GET', '/account-requests?status=PENDING')

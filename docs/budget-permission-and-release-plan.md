@@ -56,7 +56,7 @@
 
 ## 4. 里程碑与验收标准
 
-### M1：部门组织与授权模型
+### M1：部门组织与授权模型（已实现）
 
 - 部门增删改查、成员部门分配、部门管理层标记及审计日志完成。
 - 兼容现有数据库：新增列和表使用增量迁移，不回写或清空 `mingxi_dev` 用户数据。
@@ -88,10 +88,10 @@
 - CI 工作流支持 `push`、Pull Request 和手动 `workflow_dispatch`。通过 GitHub Git Data API 移动引用而未自动产生 push 工作流时，使用手动触发对最新 `master` 补跑。若多个工作流长时间均未分配运行器，再检查仓库 Actions 设置、账号 Actions 用量／账单限制及 GitHub 托管运行器状态；必要时在确认仓库权限后取消旧排队任务。
 - 在 GitHub 托管运行器结果返回前，以本地 `npm run lint`、`npm run build`、后端构建／单测、`npm run test:e2e` 和 `npm run check:opensource` 作为合并与推送门槛。
 
-## 6. 建议立即执行的下一批任务
+## 6. 建议立即执行的下一批任务（M2 起点）
 
-1. 设计并评审 `departments`、`Membership.departmentId`、`Membership.isDepartmentManager` 增量迁移。
-2. 在账号管理中实现部门与部门管理层分配，并同步审计日志。
-3. 新增年度预算字段及公司预算接口，沿用本次已建立的字段级过滤方式。
-4. 实现部门费用快照与本部门预算查询范围。
+1. 新增 `annualBudgetCents` 公司年度预算字段及部门预算表，沿用既有 `BigInt` 分和增量迁移规范。
+2. 扩展统一预算授权函数：财务／BOSS 看全局，部门管理层按 `AuthContext.departmentId + isDepartmentManager` 只看本部门。
+3. 给费用记录增加归属部门和发生部门快照，确保员工调岗不改写历史预算口径。
+4. 实现公司年度／月度预算与部门预算设置、授权看板及导出权限。
 5. 完成权限矩阵 E2E 后再构建最新 EXE／APK，不提前把旧签名测试包作为正式 Release。

@@ -27,8 +27,11 @@ function randomToken(bytes = 32) {
   return randomBytes(bytes).toString('base64url')
 }
 
-function publicUser(user: { id: string; usernameNormalized: string; displayName: string }, role: string) {
-  return { id: user.id, username: user.usernameNormalized, name: user.displayName, role: role.toLowerCase() }
+function publicUser(user: { id: string; usernameNormalized: string; displayName: string }, role: string, membership?: { departmentId?: string | null; isDepartmentManager?: boolean }) {
+  return {
+    id: user.id, username: user.usernameNormalized, name: user.displayName, role: role.toLowerCase(),
+    departmentId: membership?.departmentId ?? null, isDepartmentManager: membership?.isDepartmentManager ?? false,
+  }
 }
 
 @Injectable()
@@ -97,7 +100,7 @@ export class AuthService {
       token,
       csrfToken,
       body: {
-        user: publicUser(user, membership.role),
+        user: publicUser(user, membership.role, membership),
         company: { id: membership.companyId, name: membership.company.name },
         csrfToken,
         expiresAt: session.expiresAt,
@@ -160,7 +163,7 @@ export class AuthService {
       data: { csrfTokenHash: hashToken(csrfToken) },
     })
     return {
-      user: { id: auth.userId, username: auth.username, name: auth.name, role: auth.role },
+      user: { id: auth.userId, username: auth.username, name: auth.name, role: auth.role, departmentId: auth.departmentId ?? null, isDepartmentManager: auth.isDepartmentManager ?? false },
       company: { id: auth.companyId, name: auth.companyName },
       csrfToken,
     }

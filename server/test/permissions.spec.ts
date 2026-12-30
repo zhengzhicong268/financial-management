@@ -3,6 +3,8 @@ import {
   canAccessExpense,
   canAccessInvoice,
   canApproveReimbursement,
+  canAssignDepartment,
+  canAssignDepartmentManager,
   canManageAccountTarget,
   canRegisterOfflinePayment,
   canViewAccount,
@@ -54,6 +56,17 @@ describe('服务端角色权限与数据范围', () => {
     expect(canViewCompanyBudget(actor('employee'))).toBe(false)
     expect(canViewCompanyBudget(actor('hr'))).toBe(false)
     expect(canViewCompanyBudget(actor('admin'))).toBe(false)
+  })
+
+  it('部门分配与管理层授权遵循最小权限', () => {
+    expect(canAssignDepartmentManager(actor('boss'))).toBe(true)
+    expect(canAssignDepartmentManager(actor('admin'))).toBe(true)
+    expect(canAssignDepartmentManager(actor('hr'))).toBe(false)
+    expect(canAssignDepartmentManager(actor('finance'))).toBe(false)
+    expect(canAssignDepartment(actor('hr'), 'employee')).toBe(true)
+    expect(canAssignDepartment(actor('hr'), 'finance')).toBe(false)
+    expect(canAssignDepartment(actor('boss'), 'finance')).toBe(true)
+    expect(canAssignDepartment(actor('finance'), 'employee')).toBe(false)
   })
 
   it('当前无银行 API：允许财务/BOSS 审批，但只有财务登记线下打款，admin 两者都不能直接执行', () => {

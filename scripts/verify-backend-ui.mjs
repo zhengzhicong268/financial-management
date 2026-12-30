@@ -36,6 +36,10 @@ async function newPageWithWatch(label) {
   return { context, page, errors }
 }
 
+function accountRowWithUsername(page, username) {
+  return page.locator('tr', { hasText: username }).first()
+}
+
 async function login(page, username, expectedName) {
   await page.goto(`${baseURL}/login`, { waitUntil: 'networkidle' })
   await page.getByLabel('登录账号').fill(username)
@@ -167,6 +171,41 @@ try {
   await adm.page.getByRole('button', { name: /创建账号/ }).click()
   await adm.page.getByText(`账号 界面测试员工 已创建`).waitFor({ timeout: 15000 })
   pass('admin 在界面创建数据库账号成功')
+
+  const m1DeptName = `界面研发部${Math.floor(100 + Math.random() * 899)}`
+  await adm.page.getByRole('button', { name: '新建部门' }).click()
+  const deptDialog = adm.page.getByRole('dialog')
+  await deptDialog.getByLabel('部门名称').fill(m1DeptName)
+  await deptDialog.getByRole('button', { name: /保存部门/ }).click()
+  await adm.page.getByText(`部门「${m1DeptName}」已创建`).waitFor({ timeout: 15000 })
+  const deptCard = adm.page.locator('[data-testid^="department-card-"]', { hasText: m1DeptName })
+  const deptCardTestId = await deptCard.getAttribute('data-testid')
+  await accountRowWithUsername(adm.page, newUsername).getByRole('button', { name: '编辑' }).click()
+  let editDialog = adm.page.getByRole('dialog')
+  await editDialog.getByLabel('所属部门').selectOption({ label: m1DeptName })
+  await editDialog.getByLabel('部门管理层').check()
+  await editDialog.getByRole('button', { name: '保存修改' }).click()
+  await adm.page.getByText('账号资料已更新').waitFor({ timeout: 15000 })
+  const m1AccountRow = accountRowWithUsername(adm.page, newUsername)
+  await m1AccountRow.getByText('部门管理层', { exact: true }).waitFor({ timeout: 15000 })
+  assert((await m1AccountRow.textContent()).includes(m1DeptName), '成员列表未显示已分配部门')
+  pass('部门面板创建部门，并将成员分配部门与授予部门管理层')
+
+  const m1RenamedDept = `${m1DeptName}改名`
+  await adm.page.getByTestId(deptCardTestId).getByRole('button', { name: `编辑部门 ${m1DeptName}` }).click()
+  editDialog = adm.page.getByRole('dialog')
+  await editDialog.getByLabel('部门名称').fill(m1RenamedDept)
+  await editDialog.getByRole('button', { name: /保存部门/ }).click()
+  await adm.page.getByText('部门设置已更新').first().waitFor({ timeout: 15000 })
+  await m1AccountRow.getByText(m1RenamedDept, { exact: true }).waitFor({ timeout: 15000 })
+  await adm.page.getByTestId(deptCardTestId).getByRole('button', { name: `停用部门 ${m1RenamedDept}` }).click()
+  await adm.page.getByText('部门已停用，成员仍保留原部门归属').waitFor({ timeout: 15000 })
+  await m1AccountRow.getByText('部门管理层', { exact: true }).waitFor({ state: 'detached', timeout: 10000 })
+  assert((await m1AccountRow.textContent()).includes(m1RenamedDept), '部门停用后成员部门归属被错误清空')
+  await adm.page.getByTestId(deptCardTestId).getByRole('button', { name: `恢复部门 ${m1RenamedDept}` }).click()
+  await adm.page.getByTestId(deptCardTestId).getByText('启用中', { exact: true }).waitFor({ timeout: 15000 })
+  await adm.page.getByTestId('department-panel').screenshot({ path: path.join(output, 'm1-departments-panel.png') })
+  pass('部门改名同步成员显示，停用自动撤授权、恢复后成员归属仍保留')
 
   for (const hiddenNav of ['薪酬核算', '收支台账', '项目预算', '申请与借款', '报销统计']) {
     assert((await adm.page.getByRole('link', { name: hiddenNav, exact: true }).count()) === 0, `admin 侧边栏出现业务入口 ${hiddenNav}`)
@@ -442,6 +481,13 @@ try {
   await login(hr.page, 'hruser', '顾清岚')
   await hr.page.getByRole('link', { name: '账号管理' }).click()
   await hr.page.getByRole('heading', { level: 1, name: '账号管理' }).waitFor()
+  assert((await hr.page.getByRole('button', { name: '新建部门' }).count()) === 0, '人事界面显示新建部门按钮')
+  await accountRowWithUsername(hr.page, newUsername).getByRole('button', { name: '编辑' }).click()
+  const hrEditDialog = hr.page.getByRole('dialog')
+  await hrEditDialog.getByLabel('所属部门').waitFor()
+  assert((await hrEditDialog.getByLabel('部门管理层').count()) === 0, '人事编辑员工时显示管理层授权勾选框')
+  await hrEditDialog.getByRole('button', { name: '取消' }).click()
+  pass('人事可分配员工部门但不能维护部门结构或授予管理层身份')
   const reqSection = hr.page.locator('section[aria-label="注册申请审核"]')
   await reqSection.waitFor()
   const reqCard = reqSection.locator('div.bg-white.p-4', { hasText: regUsername }).first()

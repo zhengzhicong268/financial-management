@@ -7,12 +7,24 @@ export interface AuthUser {
   username: string
   name: string
   role: UserRole
+  departmentId?: string | null
+  isDepartmentManager?: boolean
 }
 
 export interface ManagedAccount extends AuthUser {
   password?: string
   membershipId?: string
+  departmentName?: string | null
   active: boolean
+  createdAt: string
+}
+
+export interface Department {
+  id: string
+  name: string
+  active: boolean
+  memberCount: number
+  managerCount: number
   createdAt: string
 }
 

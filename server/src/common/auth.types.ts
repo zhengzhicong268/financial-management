@@ -9,6 +9,8 @@ export interface AuthContext {
   name: string
   role: ApiRole
   companyName: string
+  departmentId?: string | null
+  isDepartmentManager?: boolean
 }
 
 declare module 'fastify' {

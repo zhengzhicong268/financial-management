@@ -14,12 +14,16 @@ const createSchema = z.object({
   name: z.string().trim().min(1).max(60),
   password: passwordPolicySchema,
   role: roleSchema,
+  departmentId: z.string().uuid().nullable().optional(),
+  isDepartmentManager: z.boolean().optional(),
 })
 const updateSchema = z.object({
   name: z.string().trim().min(1).max(60).optional(),
   role: roleSchema.optional(),
   active: z.boolean().optional(),
-}).refine((value) => value.name !== undefined || value.role !== undefined || value.active !== undefined, { message: '至少提供一个修改字段' })
+  departmentId: z.string().uuid().nullable().optional(),
+  isDepartmentManager: z.boolean().optional(),
+}).refine((value) => value.name !== undefined || value.role !== undefined || value.active !== undefined || value.departmentId !== undefined || value.isDepartmentManager !== undefined, { message: '至少提供一个修改字段' })
 const passwordSchema = z.object({ newPassword: passwordPolicySchema })
 
 @Controller('accounts')
