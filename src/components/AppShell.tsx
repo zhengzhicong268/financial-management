@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, NavLink, Outlet, useNavigate } from 'react-router'
-import { Banknote, Bell, Building2, ChartColumnIncreasing, ChevronDown, ChevronRight, CircleDollarSign, Download, FileCog, FileText, FolderKanban, KeyRound, Landmark, LayoutDashboard, LogOut, Menu, MessageSquarePlus, ReceiptText, Search, Settings2, UserPlus, UserRound, UsersRound, Wallet, WalletCards, Wrench, X } from 'lucide-react'
+import { Banknote, Bell, Building2, ChartColumnIncreasing, ChevronDown, ChevronRight, CircleDollarSign, Download, FileCog, FileSpreadsheet, FileText, FolderKanban, KeyRound, Landmark, LayoutDashboard, LogOut, Menu, MessageSquarePlus, ReceiptText, Search, Settings2, UserPlus, UserRound, UsersRound, Wallet, WalletCards, Wrench, X } from 'lucide-react'
 import { BrandMark } from '@/components/shared'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -25,6 +25,7 @@ const navigation = [
   { to: '/requests', label: '申请与借款', icon: Wallet, businessOnly: true },
   { to: '/cashflow', label: '收支台账', icon: Landmark, companyOnly: true, businessOnly: true },
   { to: '/partners', label: '往来与付款', icon: Building2, companyOnly: true, businessOnly: true },
+  { to: '/vouchers', label: '记账凭证', icon: FileSpreadsheet, companyOnly: true, businessOnly: true },
   { to: '/payroll', label: '薪酬核算', icon: Banknote, payrollNav: true, businessOnly: true },
   { to: '/reports', label: '报表分析', icon: CircleDollarSign },
   { to: '/accounts', label: '账号管理', icon: UsersRound, managementOnly: true },

@@ -745,4 +745,42 @@ const cfAfterUndo = await finance.call('GET', '/cashflow?month=' + yesterdayStr.
 assert(!cfAfterUndo.json.items.some((i) => i.sourceType === 'PAYMENT_PLAN' && Math.abs(i.amount - 567.89) < 0.001), '撤销付款后对应自动现金流未移除')
 assert((await finance.call('POST', `/payment-plans/${planId}/cancel`, { reason: '供应商更换' })).json.status === 'CANCELLED', '撤销付款后取消计划失败')
 
+const vInc = await finance.call('POST', '/cashflow', { direction: 'INCOME', amount: 2000, entryDate: '2027-06-05', category: '销售收入', title: '凭证测试客户回款' })
+const vExp = await finance.call('POST', '/cashflow', { direction: 'EXPENSE', amount: 100.5, entryDate: '2027-06-06', category: '办公用品', title: '凭证测试办公采购' })
+assert((vInc.status === 201 || vInc.status === 200) && (vExp.status === 201 || vExp.status === 200), '创建凭证测试手工流水失败')
+
+const vPlan = await finance.call('POST', '/payment-plans', { partnerName: '凭证测试供应商', title: '凭证测试对公付款', amount: 321, plannedDate: '2027-06-10' })
+const vPlanPay = await finance.call('POST', `/payment-plans/${vPlan.json.id}/confirm-payment`, { paymentDate: '2027-06-10', paymentMethod: '银行转账' })
+assert((vPlanPay.status === 200 || vPlanPay.status === 201) && vPlanPay.json.paidDate === '2027-06-10', `付款计划打款未保存实际付款日期 paidDate：${vPlanPay.text}`)
+
+const vPreviewDefault = await finance.call('GET', '/vouchers/preview?month=2027-06')
+assert(vPreviewDefault.status === 200, `读取凭证预览失败：${vPreviewDefault.text}`)
+assert(vPreviewDefault.json.summary.voucherCount === 3 && vPreviewDefault.json.sourceCounts.MANUAL === 2 && vPreviewDefault.json.sourceCounts.PAYMENT_PLAN === 1 && vPreviewDefault.json.sourceCounts.REIMBURSEMENT === 0, `凭证预览未按业务单据去重汇总：${JSON.stringify(vPreviewDefault.json.summary)}`)
+assert(vPreviewDefault.json.summary.balanced === true && Math.abs(vPreviewDefault.json.summary.totalDebit - 2421.5) < 0.001 && Math.abs(vPreviewDefault.json.summary.totalCredit - 2421.5) < 0.001, '小规模默认凭证借贷金额不平衡或总额错误')
+
+assert((await boss.call('PUT', '/vouchers/config', vPreviewDefault.json.config)).status === 403, 'BOSS 不应修改会计科目映射配置')
+const vCfgBody = { ...vPreviewDefault.json.config, bankSubject: '1002.01 招行基本户', separateTax: true, categoryMap: { ...vPreviewDefault.json.config.categoryMap, 办公用品: '6602.01 管理费用-办公' } }
+const vCfgSave = await finance.call('PUT', '/vouchers/config', vCfgBody)
+assert((vCfgSave.status === 200) && vCfgSave.json.config.bankSubject === '1002.01 招行基本户' && vCfgSave.json.config.separateTax === true, `财务保存科目映射失败：${vCfgSave.text}`)
+const vPreviewCustom = await finance.call('GET', '/vouchers/preview?month=2027-06')
+assert(vPreviewCustom.json.entries.some((e) => e.subjectCode === '1002.01' && e.subjectName === '招行基本户'), '自定义银行存款科目编码未应用到凭证分录')
+assert(vPreviewCustom.json.entries.some((e) => e.subjectCode === '6602.01'), '自定义办公用品科目映射未应用到凭证分录')
+
+const vExportRes = await rawApi(finance, 'GET', '/vouchers/export?month=2027-06')
+assert(vExportRes.status === 200 && (vExportRes.headers.get('content-type') || '').includes('spreadsheetml'), '导出记账凭证 Excel 失败')
+const vWb = new ExcelJS.Workbook()
+await vWb.xlsx.load(Buffer.from(await vExportRes.arrayBuffer()))
+assert(vWb.worksheets.length === 2, '凭证 Excel 应包含「记账凭证分录」与「科目汇总与平衡校验」两个工作表')
+const vDetailWs = vWb.worksheets[0]
+assert(vDetailWs.rowCount === vPreviewCustom.json.summary.entryCount + 1, '凭证分录工作表应为纯数据行（不含混入的合计行）')
+let vStringCodeFound = false
+vDetailWs.eachRow((row, rowNumber) => { if (rowNumber > 1 && row.getCell(5).value === '1002.01' && typeof row.getCell(5).value === 'string') vStringCodeFound = true })
+assert(vStringCodeFound, '导出的科目编码列未以文本格式保留编码原样')
+const vSummaryText = JSON.stringify(vWb.worksheets[1].getSheetValues())
+assert(vSummaryText.includes('借贷平衡（差额 0.00）'), '凭证汇总表缺少借贷平衡校验结论')
+
+assert((await finance.call('GET', '/vouchers/preview?month=2099-01')).json.summary.voucherCount === 0, '空月份应返回 0 张平衡凭证')
+assert((await smEmp1.call('GET', '/vouchers/preview?month=2027-06')).status === 403, '普通员工可读取记账凭证')
+assert((await admin.call('GET', '/vouchers/preview?month=2027-06')).status === 403 && (await admin.call('GET', '/vouchers/export?month=2027-06')).status === 403, 'admin 不应导出或查看记账凭证')
+
 console.log(`API_LEDGER_SMOKE_PASS checks=${checks} company=${boot.json.company.name} invoice=${invoiceId} paidReimbursement=${rid}`)

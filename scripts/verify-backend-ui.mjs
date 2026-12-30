@@ -1003,6 +1003,32 @@ try {
   assert(await adm.page.getByRole('link', { name: '往来与付款' }).count() === 0, 'admin 侧边栏出现了往来与付款入口')
   pass('付款计划逾期标记、BOSS 不可打款/财务登记打款、回单号展示并自动生成锁定现金流全链路通过')
 
+  await fin.page.getByRole('link', { name: '记账凭证', exact: true }).click()
+  await fin.page.getByRole('heading', { level: 1, name: '记账凭证导出' }).waitFor()
+  const currentMonthStr = new Date().toISOString().slice(0, 7)
+  await fin.page.getByLabel('凭证导出月份').fill(currentMonthStr)
+  await fin.page.getByText(/借贷平衡 · 差额/).waitFor({ timeout: 15000 })
+  await fin.page.locator('td', { hasText: '记-' }).first().waitFor({ timeout: 15000 })
+
+  await fin.page.getByRole('button', { name: '科目映射设置' }).click()
+  const vCfgDialog = fin.page.getByRole('dialog')
+  await vCfgDialog.getByText('科目映射设置', { exact: true }).first().waitFor()
+  await vCfgDialog.locator('label', { hasText: '银行存款科目' }).locator('input').fill('1002 银行存款')
+  await vCfgDialog.getByRole('button', { name: '保存科目映射' }).click()
+  await fin.page.getByText('科目映射已保存，凭证预览已按新科目重新生成').first().waitFor({ timeout: 15000 })
+
+  const [vDownload] = await Promise.all([
+    fin.page.waitForEvent('download', { timeout: 20000 }),
+    fin.page.getByRole('link', { name: '导出记账凭证 Excel' }).click(),
+  ])
+  const vDownloadPath = await vDownload.path()
+  const vWbUi = new ExcelJS.Workbook()
+  await vWbUi.xlsx.load(fs.readFileSync(vDownloadPath))
+  assert(vWbUi.worksheets.length === 2 && vWbUi.worksheets[0].rowCount > 1, '浏览器下载的凭证 Excel 缺少分录数据或工作表')
+  assert(await boss.page.getByRole('link', { name: '记账凭证', exact: true }).count() === 1, 'BOSS 应可访问记账凭证页导出报表')
+  assert(await adm.page.getByRole('link', { name: '记账凭证', exact: true }).count() === 0, 'admin 侧边栏出现了记账凭证入口')
+  pass('记账凭证页按月预览借贷平衡分录、保存科目映射并下载含两个工作表的纯数据凭证 Excel')
+
   const allErrors = [...fin.errors, ...emp.errors, ...boss.errors, ...adm.errors, ...pwdUser.errors, ...hr.errors]
   assert(allErrors.length === 0, `浏览器运行期异常：${allErrors.join(' | ')}`)
   console.log(`BACKEND_UI_E2E_PASS checks=${checks.length}`)

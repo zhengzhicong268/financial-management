@@ -24,6 +24,10 @@ export interface ConfirmPlanPaymentInput {
   notes?: string
 }
 
+function entryDateUtc(value: string): Date {
+  return new Date(`${value}T00:00:00.000Z`)
+}
+
 function serializePlan(p: PaymentPlan, today: string, invoiceMap: Map<string, Invoice>) {
   const plannedDate = p.plannedDate.toISOString().slice(0, 10)
   const overdue = p.status === 'PENDING' && plannedDate < today
@@ -32,6 +36,7 @@ function serializePlan(p: PaymentPlan, today: string, invoiceMap: Map<string, In
     id: p.id, code: p.code, partnerId: p.partnerId, partnerName: p.partnerName, invoiceId: p.invoiceId,
     invoiceNumber: inv?.invoiceNumber || '', title: p.title, amount: Number(p.amountCents) / 100,
     plannedDate, status: p.status, overdue, paymentMethod: p.paymentMethod, paymentReference: p.paymentReference,
+    paidDate: p.paymentDate ? p.paymentDate.toISOString().slice(0, 10) : null,
     paidAt: p.paidAt ? p.paidAt.toISOString() : null, paidByName: p.paidByName, cancelReason: p.cancelReason,
     notes: p.notes, createdAt: p.createdAt.toISOString(),
   }
@@ -160,7 +165,7 @@ export class PaymentPlansService {
       const updated = await tx.paymentPlan.updateMany({
         where: { id, companyId: auth.companyId, status: 'PENDING' },
         data: {
-          status: 'PAID', paidAt: new Date(), paidById: auth.userId, paidByName: auth.name,
+          status: 'PAID', paymentDate: entryDateUtc(paymentDate), paidAt: new Date(), paidById: auth.userId, paidByName: auth.name,
           paymentMethod: input.paymentMethod.trim() || '银行转账', paymentReference: (input.paymentReference || '').trim(),
           notes: input.notes?.trim() ? current.notes ? `${current.notes}；${input.notes.trim()}` : input.notes.trim() : current.notes,
         },
@@ -201,7 +206,7 @@ export class PaymentPlansService {
       if (!current) throw new NotFoundException({ code: 'PLAN_NOT_FOUND', message: '付款计划不存在' })
       const res = await tx.paymentPlan.updateMany({
         where: { id, companyId: auth.companyId, status: 'PAID' },
-        data: { status: 'PENDING', paidAt: null, paidById: null, paidByName: '', paymentReference: '' },
+        data: { status: 'PENDING', paymentDate: null, paidAt: null, paidById: null, paidByName: '', paymentReference: '' },
       })
       if (res.count !== 1) throw new BadRequestException({ code: 'PLAN_NOT_PAID', message: '仅已付款的付款计划可以撤销付款' })
       await tx.cashFlowEntry.updateMany({

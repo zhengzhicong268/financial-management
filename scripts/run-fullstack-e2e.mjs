@@ -56,6 +56,7 @@ try {
   runNode(['./server/node_modules/tsx/dist/cli.mjs', '--test', 'scripts/test-finance-tools.ts'], { cwd: root, env: process.env })
   runNode(['./server/node_modules/tsx/dist/cli.mjs', '--test', 'scripts/test-image-compress.ts'], { cwd: root, env: process.env })
   runNode(['./server/node_modules/tsx/dist/cli.mjs', '--test', 'scripts/test-ofd-and-bank.ts'], { cwd: root, env: process.env })
+  runNode(['./server/node_modules/tsx/dist/cli.mjs', '--test', 'scripts/test-vouchers.ts'], { cwd: root, env: process.env })
 
   console.log('== 执行 Prisma 迁移 ==')
   runNode(['node_modules/prisma/build/index.js', 'migrate', 'deploy'], { cwd: serverDir, env: serverEnv })

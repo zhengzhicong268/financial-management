@@ -22,6 +22,7 @@ import { NotificationsModule } from './modules/notifications/notifications.modul
 import { PayrollModule } from './modules/payroll/payroll.module'
 import { DownloadsModule } from './modules/downloads/downloads.module'
 import { PartnersModule } from './modules/partners/partners.module'
+import { VouchersModule } from './modules/vouchers/vouchers.module'
 
 @Module({
   imports: [
@@ -44,6 +45,7 @@ import { PartnersModule } from './modules/partners/partners.module'
     HealthModule,
     DownloadsModule,
     PartnersModule,
+    VouchersModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: AuthGuard },

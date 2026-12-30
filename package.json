@@ -27,7 +27,8 @@
     "build:android": "node scripts/build-android-apk.mjs",
     "build:windows": "node scripts/build-windows-exe.mjs",
     "build:packages": "npm run build:android && npm run build:windows",
-    "test:ofd-bank": "node ./server/node_modules/tsx/dist/cli.mjs --test scripts/test-ofd-and-bank.ts"
+    "test:ofd-bank": "node ./server/node_modules/tsx/dist/cli.mjs --test scripts/test-ofd-and-bank.ts",
+    "test:vouchers": "node ./server/node_modules/tsx/dist/cli.mjs --test scripts/test-vouchers.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.2.2",

@@ -547,6 +547,7 @@ model PaymentPlan {
   status           String    @default("PENDING")
   paymentMethod    String    @default("银行转账")
   paymentReference String    @default("")
+  paymentDate      DateTime? @db.Date
   paidAt           DateTime?
   paidById         String?   @db.Uuid
   paidByName       String    @default("")
@@ -560,6 +561,24 @@ model PaymentPlan {
   @@unique([companyId, code])
   @@index([companyId, status, plannedDate])
   @@map("payment_plans")
+}
+
+model VoucherConfig {
+  id                 String   @id @default(uuid()) @db.Uuid
+  companyId          String   @db.Uuid
+  bankSubject        String   @default("1002 银行存款")
+  incomeSubject      String   @default("5001 主营业务收入")
+  taxSubject         String   @default("2221.01 应交税费-应交增值税（进项税额）")
+  salarySubject      String   @default("5602.01 管理费用-工资")
+  withholdingSubject String   @default("2241 其他应付款-代扣社保及个税")
+  separateTax        Boolean  @default(false)
+  categoryMap        Json     @default("{}")
+  updatedById        String?  @db.Uuid
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@unique([companyId])
+  @@map("voucher_configs")
 }
 
 model Notification {
