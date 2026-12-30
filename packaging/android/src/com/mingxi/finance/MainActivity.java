@@ -81,6 +81,19 @@ public class MainActivity extends Activity {
         }
     }
 
+    private String readClientBuildId() {
+        try (InputStream in = getAssets().open("client-build-id.txt")) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[256];
+            int n;
+            while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+            String text = new String(out.toByteArray(), "UTF-8").trim();
+            if (text.matches("[a-zA-Z0-9.]+")) return text;
+        } catch (Exception ignored) {
+        }
+        return "0.0.0";
+    }
+
     private String defaultServerUrl() {
         try (InputStream in = getAssets().open("default-server-url.txt")) {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -265,7 +278,7 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
             settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         }
-        settings.setUserAgentString(settings.getUserAgentString() + " MingxiAndroid/1.0");
+        settings.setUserAgentString(settings.getUserAgentString() + " MingxiClient-android/" + readClientBuildId());
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
@@ -298,6 +311,14 @@ public class MainActivity extends Activity {
                         .setNegativeButton("取消", (dialog, which) -> handler.cancel())
                         .setOnCancelListener(dialog -> handler.cancel())
                         .show();
+            }
+        });
+
+        webView.setDownloadListener((url, userAgent, contentDisposition, mimetype, contentLength) -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+            } catch (Exception e) {
+                Toast.makeText(this, "请复制链接到系统浏览器下载", Toast.LENGTH_SHORT).show();
             }
         });
 

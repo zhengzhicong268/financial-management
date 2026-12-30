@@ -356,6 +356,15 @@ npm run build:windows -- --server-url https://finance.example.com
 - 局域网 HTTPS 网关（3443）与 Vite 开发代理会自动把上述 `/api/v1/downloads/*` 请求转发给后端，下载走同源 HTTPS 加密传输。
 - 验证脚本：`node scripts/verify-download-center.mjs`（默认打 `https://127.0.0.1:3443`，可用 `DOWNLOAD_TEST_URL` 覆盖）会实测未登录访问、二维码渲染、两个安装包真实下载并逐字节核对 SHA-256、登录用户侧边栏入口跳转。
 
+#### 客户端版本自动检查更新（一键下载新版安装包）
+
+- 构建时脚本会为当次安装包生成唯一 `buildId`（形如 `1.0.0.mya7pjxcoi8`），写入安卓 `assets/client-build-id.txt` 或 Electron `client-build.json`，同时记录进 `downloads/manifest.json` 并由 `/api/v1/downloads/packages` 公开返回。
+- 原生客户端识别方式：安卓通过 User-Agent 后缀 `MingxiClient-android/<buildId>` 传递；Windows 通过预加载桥接 `window.mingxiDesktop.clientInfo` 传递。普通浏览器与 PWA 不携带该标识，不会弹原生安装包更新提示（网页版刷新即自动用最新代码）。
+- **自动与手动触发**：登录进入工作台后约 2.5 秒自动检查一次，之后每 5 分钟及窗口重新聚焦（60 秒节流）时检查；当服务端对应平台的 `buildId` 与客户端本地不一致时，右上角弹出「发现新版客户端安装包」卡片，可一键下载或「忽略此版本」（同一 `buildId` 忽略后不再重复弹，下次新构建重新提醒）。
+- **手动检查入口**：右上角头像下拉菜单新增「检查客户端更新」。手动检查会重新展示之前忽略过的更新卡片；已是最新时提示「当前客户端已是最新版本」。
+- **一键下载体验**：Windows 桌面客户端点击按钮走原生 IPC 调起下载，自动保存到系统「下载」文件夹，完成后弹原生对话框可直接点「立即运行安装包」覆盖升级（用户目录中的服务器地址与配置保留）；安卓 WebView 通过 `DownloadListener` 自动转交系统浏览器下载公开 APK 链接（无需 Cookie），下载完成后直接安装覆盖升级（需保持同一签名证书）。
+- 验证脚本：`node scripts/verify-client-update.mjs`（5 组场景：安卓旧 buildId 自动弹卡与忽略/手动重查、Electron 桥接点击走原生 IPC、当前版本一致不弹卡、普通浏览器不弹卡）。
+
 ### 手机 PWA（添加到主屏幕，像 App 一样使用）
 
 前端已内置 Web App Manifest、192/512 常规与 maskable 图标、`apple-touch-icon` 和轻量 Service Worker：

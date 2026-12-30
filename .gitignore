@@ -50,3 +50,4 @@ packaging/electron/release/
 packaging/electron/icon.ico
 packaging/electron/default-server-url.txt
 packaging/android/assets/
+packaging/electron/client-build.json

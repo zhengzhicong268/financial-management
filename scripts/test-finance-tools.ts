@@ -70,3 +70,22 @@ test('拍照票据四边形检测与透视拉正算法可还原旋转纸张', ()
   const allWhite = new Uint8Array(W * H).fill(255)
   assert.equal(findPaperQuad(allWhite, W, H), null)
 })
+
+
+import { detectNativeClientInfo } from '../src/lib/client-runtime.ts'
+
+test('原生客户端运行时识别可区分 Electron、安卓 WebView 与普通浏览器', () => {
+  assert.deepEqual(detectNativeClientInfo({ userAgent: 'Mozilla/5.0 Chrome/131.0', desktopClientInfo: undefined }), null)
+  assert.deepEqual(
+    detectNativeClientInfo({ userAgent: 'Chrome/131.0', desktopClientInfo: { platform: 'windows', buildId: '1.0.0.abc', version: '1.0.0' } }),
+    { platform: 'windows', buildId: '1.0.0.abc', version: '1.0.0' },
+  )
+  assert.deepEqual(
+    detectNativeClientInfo({ userAgent: 'Mozilla/5.0 (Linux; Android 14) Chrome/131.0 Mobile Safari/537.36 MingxiClient-android/1.0.0.mj123', desktopClientInfo: undefined }),
+    { platform: 'android', buildId: '1.0.0.mj123' },
+  )
+  assert.deepEqual(
+    detectNativeClientInfo({ userAgent: 'MingxiAndroid/1.0', desktopClientInfo: undefined }),
+    null,
+  )
+})

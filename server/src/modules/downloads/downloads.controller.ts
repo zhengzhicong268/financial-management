@@ -12,6 +12,7 @@ interface PackageManifestEntry {
   fileName: string
   downloadName: string
   version: string
+  buildId?: string
   size: number
   sha256: string
   builtAt: string
@@ -72,7 +73,7 @@ export class DownloadsController {
     for (const platform of PLATFORMS) {
       try {
         const { entry, fullPath } = this.locatePackage(platform)
-        packages[platform] = { ...entry, size: fs.statSync(fullPath).size, available: true }
+        packages[platform] = { ...entry, buildId: entry.buildId || '', size: fs.statSync(fullPath).size, available: true }
       } catch {
         packages[platform] = null
       }

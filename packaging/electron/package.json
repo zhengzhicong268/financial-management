@@ -20,7 +20,8 @@
       "preload.cjs",
       "setup.html",
       "icon.ico",
-      "default-server-url.txt"
+      "default-server-url.txt",
+      "client-build.json"
     ],
     "directories": {
       "output": "../../downloads"

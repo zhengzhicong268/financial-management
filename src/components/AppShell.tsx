@@ -11,6 +11,7 @@ import { apiRequest } from '@/lib/api'
 import ChangePasswordDialog from '@/components/ChangePasswordDialog'
 import FeedbackDialog from '@/components/FeedbackDialog'
 import { PwaInstallNavButton } from '@/components/PwaInstallCard'
+import ClientUpdateBanner from '@/components/ClientUpdateBanner'
 import { cn, } from '@/lib/utils'
 import { money, monthLabel, currentMonth } from '@/lib/finance'
 
@@ -177,6 +178,7 @@ export default function AppShell() {
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={() => navigate('/settings')} className="min-h-11 cursor-pointer"><UserRound />个人与企业设置</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setPasswordOpen(true)} className="min-h-11 cursor-pointer"><KeyRound />修改密码</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => window.dispatchEvent(new CustomEvent('mingxi:check-client-update'))} className="min-h-11 cursor-pointer"><Download />检查客户端更新</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setFeedbackOpen(true)} className="min-h-11 cursor-pointer"><MessageSquarePlus />意见与问题反馈</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => { void logout().finally(() => navigate('/login', { replace: true })) }} className="min-h-11 cursor-pointer text-rose-700 focus:text-rose-700"><LogOut />退出登录</DropdownMenuItem>
               </DropdownMenuContent>
@@ -184,6 +186,7 @@ export default function AppShell() {
           </div>
         </header>
         <main className="mx-auto w-full max-w-[1600px] px-4 py-6 md:px-8 md:py-8"><Outlet /></main>
+        <ClientUpdateBanner />
       </div>
 
       <Dialog open={searchOpen} onOpenChange={setSearchOpen}>

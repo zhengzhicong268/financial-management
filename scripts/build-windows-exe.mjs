@@ -4,7 +4,7 @@ import path from 'node:path'
 import { createRequire } from 'node:module'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { projectRoot, downloadsDir, getDefaultServerUrl, run, runCapture, sha256File, updatePackageManifest, ensurePureNodeExecutable } from './lib/package-build-utils.mjs'
+import { projectRoot, downloadsDir, createBuildId, getDefaultServerUrl, run, runCapture, sha256File, updatePackageManifest, ensurePureNodeExecutable } from './lib/package-build-utils.mjs'
 
 if (process.versions.electron) {
   const pureNode = ensurePureNodeExecutable()
@@ -25,8 +25,10 @@ if (!fs.existsSync(builderPkg)) {
   })
 }
 
+const buildId = createBuildId(APP_VERSION)
 const defaultServerUrl = getDefaultServerUrl()
 fs.writeFileSync(path.join(electronDir, 'default-server-url.txt'), `${defaultServerUrl}\n`, 'utf8')
+fs.writeFileSync(path.join(electronDir, 'client-build.json'), JSON.stringify({ platform: 'windows', version: APP_VERSION, buildId, builtAt: new Date().toISOString() }, null, 2), 'utf8')
 console.log(`Windows 客户端首次启动默认预填服务器地址：${defaultServerUrl}`)
 
 const iconPath = path.join(electronDir, 'icon.ico')
@@ -79,6 +81,7 @@ updatePackageManifest('windows', {
   fileName: outName,
   downloadName: `明晰财务-Windows安装包-v${APP_VERSION}.exe`,
   version: APP_VERSION,
+  buildId,
   size: stat.size,
   sha256: sha256File(outPath),
   builtAt: new Date().toISOString(),

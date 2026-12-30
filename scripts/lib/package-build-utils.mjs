@@ -70,6 +70,11 @@ export function getLanIPv4() {
   return [...nonHotspot, ...preferred.filter((ip) => ip.startsWith('192.168.')), ...preferred, ...fallback][0] || '127.0.0.1'
 }
 
+export function createBuildId(version) {
+  if (process.env.MINGXI_BUILD_ID?.trim()) return process.env.MINGXI_BUILD_ID.trim().replace(/[^a-zA-Z0-9.]/g, '')
+  return `${version}.${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`
+}
+
 export function getDefaultServerUrl() {
   const idx = process.argv.indexOf('--server-url')
   if (idx >= 0 && process.argv[idx + 1]) return process.argv[idx + 1].replace(/\/$/, '')

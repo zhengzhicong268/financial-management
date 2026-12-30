@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { projectRoot, downloadsDir, getDefaultServerUrl, run, runCapture, sha256File, updatePackageManifest } from './lib/package-build-utils.mjs'
+import { projectRoot, downloadsDir, createBuildId, getDefaultServerUrl, run, runCapture, sha256File, updatePackageManifest } from './lib/package-build-utils.mjs'
 
 const APP_VERSION = process.env.MINGXI_APP_VERSION || '1.0.0'
 const VERSION_CODE = Number(process.env.MINGXI_ANDROID_VERSION_CODE || '1')
@@ -62,8 +62,10 @@ const androidSrcDir = path.join(projectRoot, 'packaging', 'android')
 const buildDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mingxi-apk-build-'))
 const assetsDir = path.join(buildDir, 'assets')
 fs.mkdirSync(assetsDir, { recursive: true })
+const buildId = createBuildId(APP_VERSION)
 const defaultServerUrl = getDefaultServerUrl()
 fs.writeFileSync(path.join(assetsDir, 'default-server-url.txt'), `${defaultServerUrl}\n`, 'utf8')
+fs.writeFileSync(path.join(assetsDir, 'client-build-id.txt'), buildId, 'utf8')
 console.log(`默认预填服务器地址：${defaultServerUrl}`)
 
 for (const [bucket, size] of [['mipmap-mdpi', 48], ['mipmap-hdpi', 72], ['mipmap-xhdpi', 96], ['mipmap-xxhdpi', 144], ['mipmap-xxxhdpi', 192]]) {
@@ -158,6 +160,7 @@ updatePackageManifest('android', {
   fileName: outName,
   downloadName: `明晰财务-安卓安装包-v${APP_VERSION}.apk`,
   version: APP_VERSION,
+  buildId,
   size: stat.size,
   sha256: sha256File(outPath),
   builtAt: new Date().toISOString(),

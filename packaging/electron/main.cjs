@@ -70,8 +70,25 @@ if (!gotSingleInstanceLock) {
     loadSavedServerUrl()
 
     const ses = session.defaultSession
-    ses.webRequest.onBeforeRequest((details, callback) => {
-      callback({ cancel: false })
+    ses.on('will-download', (_event, item) => {
+      if (!item.getURL().includes('/api/v1/downloads/windows')) return
+      const savePath = path.join(app.getPath('downloads'), item.getFilename())
+      item.setSavePath(savePath)
+      item.once('done', (_e, state) => {
+        if (state !== 'completed' || !mainWindow || mainWindow.isDestroyed()) return
+        dialog.showMessageBox(mainWindow, {
+          type: 'info',
+          title: '安装包已下载完成',
+          message: '新版明晰财务安装包已保存到下载目录',
+          detail: `文件路径：${savePath}\n\n点击「立即运行安装包」可按原设置覆盖升级，你的服务器地址与登录数据会保留。`,
+          buttons: ['立即运行安装包', '打开所在文件夹', '稍后安装'],
+          defaultId: 0,
+          cancelId: 2,
+        }).then((res) => {
+          if (res.response === 0) shell.openPath(savePath).catch(() => {})
+          else if (res.response === 1) shell.showItemInFolder(savePath)
+        }).catch(() => {})
+      })
     })
 
     app.on('certificate-error', (event, _webContents, url, error, _certificate, callback) => {
@@ -113,6 +130,17 @@ if (!gotSingleInstanceLock) {
     ipcMain.handle('connect-server', (_event, url) => {
       connectToServer(url)
       return { ok: true, url: savedServerUrl }
+    })
+
+    ipcMain.handle('download-client-installer', () => {
+      if (!mainWindow || !savedServerUrl) return { ok: false }
+      try {
+        const target = new URL('/api/v1/downloads/windows', savedServerUrl).toString()
+        mainWindow.webContents.downloadURL(target)
+        return { ok: true }
+      } catch (err) {
+        return { ok: false, message: String(err) }
+      }
     })
 
     ipcMain.handle('open-external', (_event, url) => {
