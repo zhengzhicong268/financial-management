@@ -33,6 +33,14 @@ export function canViewCompanyBudget(actor: { role: ApiRole }): boolean {
   return actor.role === 'finance' || actor.role === 'boss'
 }
 
+export function canEditDepartmentBudget(actor: { role: ApiRole }): boolean {
+  return actor.role === 'finance' || actor.role === 'boss'
+}
+
+export function canViewDepartmentBudget(actor: { role: ApiRole; departmentId?: string | null; isDepartmentManager?: boolean }): boolean {
+  return canEditDepartmentBudget(actor) || Boolean(actor.isDepartmentManager && actor.departmentId)
+}
+
 export function canAssignDepartmentManager(actor: RoleActor): boolean {
   return actor.role === 'boss' || actor.role === 'admin'
 }

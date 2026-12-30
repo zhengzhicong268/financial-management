@@ -884,4 +884,66 @@ assert((await boss.call('POST', `/reimbursements/${finSelfR.id}/advance`)).json.
 const arRestore = await finance.call('PUT', '/approval-rules', { enabled: false, thresholdAmount: 500, forbidSelfApproval: false })
 assert(arRestore.json.enabled === false && arRestore.json.forbidSelfApproval === false, '恢复默认审批规则失败')
 
+// M2：年度预算、部门预算范围隔离与费用发生部门快照
+const companyBudgetUpdate = await boss.call('PATCH', '/company/settings', { companyName: '明晰E2E测试有限公司', taxId: '91310115MA1K4X8W6G', monthlyBudget: 88888, annualBudget: 1200000, reminderEnabled: true })
+assert(companyBudgetUpdate.status === 200 && companyBudgetUpdate.json.annualBudget === 1200000, 'BOSS 设置公司年度预算失败')
+assert((await finance.call('GET', '/company/settings')).json.annualBudget === 1200000, '财务未读取到公司年度预算')
+assert(!('annualBudget' in (await smEmp2.call('GET', '/company/settings')).json) && !('annualBudget' in (await admin.call('GET', '/company/settings')).json), '普通员工或 admin 获取到年度预算字段')
+const adminAnnualAttempt = await admin.call('PATCH', '/company/settings', { companyName: '明晰E2E测试有限公司', taxId: '91310115MA1K4X8W6G', monthlyBudget: 1, annualBudget: 1, reminderEnabled: true })
+assert(adminAnnualAttempt.status === 200 && !('annualBudget' in adminAnnualAttempt.json) && (await boss.call('GET', '/company/settings')).json.annualBudget === 1200000, 'admin 修改年度预算或读取预算成功')
+
+const m2DeptAName = `M2研发一部-${suffix}`
+const m2DeptBName = `M2研发二部-${suffix}`
+const m2DeptA = await boss.call('POST', '/departments', { name: m2DeptAName })
+const m2DeptB = await boss.call('POST', '/departments', { name: m2DeptBName })
+const m2DeptAId = m2DeptA.json.id
+const m2DeptBId = m2DeptB.json.id
+assert(m2DeptA.status === 201 && m2DeptB.status === 201, 'M2 测试部门创建失败')
+assert((await finance.call('PUT', `/budgets/departments/${m2DeptAId}`, { year: 2026, month: 12, budget: 1 })).status === 200, '财务配置部门预算失败')
+assert((await smEmp2.call('PUT', `/budgets/departments/${m2DeptAId}`, { year: 2026, month: 12, budget: 1 })).status === 403, '普通员工可修改部门预算')
+const deptABudget = await boss.call('PUT', `/budgets/departments/${m2DeptAId}`, { year: 2026, month: 12, budget: 12000 })
+const deptAAnnualBudget = await boss.call('PUT', `/budgets/departments/${m2DeptAId}`, { year: 2026, month: 0, budget: 150000 })
+await boss.call('PUT', `/budgets/departments/${m2DeptBId}`, { year: 2026, month: 12, budget: 20000 })
+assert(deptABudget.json.budget === 12000 && deptAAnnualBudget.json.budget === 150000, '部门月度或年度预算保存值不正确')
+
+const m2UserA = await admin.call('POST', '/accounts', { username: `m2empa${suffix}`, name: 'M2甲部门员工', role: 'employee', password })
+const m2UserB = await admin.call('POST', '/accounts', { username: `m2empb${suffix}`, name: 'M2乙部门员工', role: 'employee', password })
+const m2EmpA = new Client()
+const m2EmpB = new Client()
+for (const [client, user] of [[m2EmpA, m2UserA], [m2EmpB, m2UserB]]) {
+  const login = await client.call('POST', '/auth/login', { username: user.json.username, password })
+  client.csrf = login.json.csrfToken
+  assert(login.status === 200 || login.status === 201, 'M2 测试员工登录失败')
+}
+await boss.call('PATCH', `/accounts/${m2UserA.json.membershipId}`, { departmentId: m2DeptAId, isDepartmentManager: true })
+await boss.call('PATCH', `/accounts/${m2UserB.json.membershipId}`, { departmentId: m2DeptBId, isDepartmentManager: false })
+
+const expA = await m2EmpA.call('POST', '/expenses', { date: '2026-12-05', title: `M2甲部门费用-${suffix}`, amount: 300, category: '办公用品', paymentMethod: '员工垫付' })
+const expB = await finance.call('POST', '/expenses', { date: '2026-12-05', title: `M2乙部门代录费用-${suffix}`, amount: 700, category: '办公用品', paymentMethod: '公司付款', ownerUserId: m2UserB.json.userId })
+assert(expA.status === 201 && expA.json.departmentId === m2DeptAId && expA.json.departmentName === m2DeptAName, '本人创建费用未写入部门快照')
+assert(expB.status === 201 && expB.json.departmentId === m2DeptBId && expB.json.departmentName === m2DeptBName, '财务代录他人费用未按归属人写入部门快照')
+
+assert((await m2EmpB.call('GET', '/budgets?year=2026&month=12')).status === 403, '非管理层普通员工可访问部门预算')
+assert((await hrClient.call('GET', '/budgets?year=2026&month=12')).status === 403, '未兼任管理层的人事可访问预算')
+assert((await admin.call('GET', '/budgets?year=2026&month=12')).status === 403, 'admin 可访问部门预算')
+assert((await m2EmpA.call('PUT', `/budgets/departments/${m2DeptAId}`, { year: 2026, month: 12, budget: 1 })).status === 403, '部门管理层可修改部门预算')
+
+const bossBudgetView = await boss.call('GET', '/budgets?year=2026&month=12')
+assert(bossBudgetView.status === 200 && bossBudgetView.json.company.annualBudget === 1200000 && bossBudgetView.json.company.monthlyBudget === 88888, 'BOSS 预算视图缺少公司年度/月度预算')
+assert(bossBudgetView.json.departments.find((d) => d.departmentId === m2DeptAId)?.spent === 300 && bossBudgetView.json.departments.find((d) => d.departmentId === m2DeptBId)?.spent === 700, '部门预算汇总费用不准确')
+const managerBudgetView = await m2EmpA.call('GET', '/budgets?year=2026&month=12')
+assert(managerBudgetView.status === 200 && !('company' in managerBudgetView.json) && managerBudgetView.json.departments.length === 1, '部门管理层响应泄露公司预算或其他部门')
+const managerDeptView = managerBudgetView.json.departments[0]
+assert(managerDeptView.departmentId === m2DeptAId && managerDeptView.budget === 12000 && managerDeptView.spent === 300, '部门管理层看到的本部门预算或费用不准确')
+const managerAnnualView = await m2EmpA.call('GET', '/budgets?year=2026&month=0')
+assert(managerAnnualView.json.departments[0]?.budget === 150000 && managerAnnualView.json.departments[0]?.spent === 300, '部门年度预算视图不正确')
+
+await boss.call('PATCH', `/accounts/${m2UserA.json.membershipId}`, { departmentId: m2DeptBId, isDepartmentManager: true })
+const afterTransferView = await m2EmpA.call('GET', '/budgets?year=2026&month=12')
+assert(afterTransferView.json.departments.length === 1 && afterTransferView.json.departments[0].departmentId === m2DeptBId && afterTransferView.json.departments[0].spent === 700, '调岗后管理层部门范围未切换到新部门')
+const editAfterTransfer = await m2EmpA.call('PATCH', `/expenses/${expA.json.id}`, { amount: 360, notes: '调岗后修改金额不改历史部门' })
+assert(editAfterTransfer.status === 200 && editAfterTransfer.json.departmentId === m2DeptAId, '费用普通编辑改写了发生部门快照')
+const afterEditBossView = await boss.call('GET', '/budgets?year=2026&month=12')
+assert(afterEditBossView.json.departments.find((d) => d.departmentId === m2DeptAId)?.spent === 360 && afterEditBossView.json.departments.find((d) => d.departmentId === m2DeptBId)?.spent === 700, '调岗后历史部门费用被错误重算')
+
 console.log(`API_LEDGER_SMOKE_PASS checks=${checks} company=${boot.json.company.name} invoice=${invoiceId} paidReimbursement=${rid}`)

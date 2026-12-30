@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, NavLink, Outlet, useNavigate } from 'react-router'
-import { Banknote, Bell, Building2, ChartColumnIncreasing, ChevronDown, ChevronRight, CircleDollarSign, Download, FileCog, FileSpreadsheet, FileText, FolderKanban, KeyRound, Landmark, LayoutDashboard, LogOut, Menu, MessageSquarePlus, ReceiptText, Search, Settings2, UserPlus, UserRound, UsersRound, Wallet, WalletCards, Wrench, X } from 'lucide-react'
+import { Banknote, Bell, Building2, ChartColumnIncreasing, Gauge, ChevronDown, ChevronRight, CircleDollarSign, Download, FileCog, FileSpreadsheet, FileText, FolderKanban, KeyRound, Landmark, LayoutDashboard, LogOut, Menu, MessageSquarePlus, ReceiptText, Search, Settings2, UserPlus, UserRound, UsersRound, Wallet, WalletCards, Wrench, X } from 'lucide-react'
 import { BrandMark } from '@/components/shared'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -22,6 +22,7 @@ const navigation = [
   { to: '/reimbursements', label: '报销管理', icon: ReceiptText },
   { to: '/reimbursement-stats', label: '报销统计', icon: ChartColumnIncreasing, managerOnly: true },
   { to: '/projects', label: '项目预算', icon: FolderKanban, companyOnly: true, businessOnly: true },
+  { to: '/budgets', label: '预算管理', icon: Gauge, budgetOnly: true },
   { to: '/requests', label: '申请与借款', icon: Wallet, businessOnly: true },
   { to: '/cashflow', label: '收支台账', icon: Landmark, companyOnly: true, businessOnly: true },
   { to: '/partners', label: '往来与付款', icon: Building2, companyOnly: true, businessOnly: true },
@@ -40,7 +41,8 @@ export default function AppShell() {
   const canViewRepairs = Boolean(user && ['admin', 'finance', 'boss'].includes(user.role))
   const isCompanyViewer = Boolean(user && ['finance', 'boss', 'admin'].includes(user.role))
   const isAdmin = user?.role === 'admin'
-  const navItems = navigation.filter((item) => (!item.managerOnly || (canViewReimbursementStats && !isAdmin)) && (!item.managementOnly || canManageAccounts) && (!('repairOnly' in item && item.repairOnly) || canViewRepairs) && (!('companyOnly' in item && item.companyOnly) || isCompanyViewer) && (!('businessOnly' in item && item.businessOnly) || !isAdmin)).map((item) => ('payrollNav' in item && item.payrollNav && user?.role !== 'finance' && user?.role !== 'boss' ? { ...item, label: '个人工资核算' } : item))
+  const canViewBudgets = Boolean(user && (['finance', 'boss'].includes(user.role) || user.isDepartmentManager))
+  const navItems = navigation.filter((item) => (!('budgetOnly' in item && item.budgetOnly) || canViewBudgets) && (!item.managerOnly || (canViewReimbursementStats && !isAdmin)) && (!item.managementOnly || canManageAccounts) && (!('repairOnly' in item && item.repairOnly) || canViewRepairs) && (!('companyOnly' in item && item.companyOnly) || isCompanyViewer) && (!('businessOnly' in item && item.businessOnly) || !isAdmin)).map((item) => ('payrollNav' in item && item.payrollNav && user?.role !== 'finance' && user?.role !== 'boss' ? { ...item, label: '个人工资核算' } : item))
   const [mobileOpen, setMobileOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [noticesOpen, setNoticesOpen] = useState(false)

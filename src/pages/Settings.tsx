@@ -38,9 +38,10 @@ export default function Settings() {
     const taxCheck = checkTaxIdDetailed(form.taxId)
     if (!taxCheck.ok) return setError(taxCheck.message)
     if (canViewBudget && (form.monthlyBudget ?? 0) < 0) return setError('月度预算不能小于 0')
+    if (canViewBudget && (form.annualBudget ?? 0) < 0) return setError('年度预算不能小于 0')
     setSaving(true)
     try {
-      await saveSettings({ ...form, companyName: form.companyName.trim(), taxId: normalizeTaxId(form.taxId), reimburserName: form.reimburserName.trim() || '我', monthlyBudget: canViewBudget ? form.monthlyBudget ?? 0 : undefined })
+      await saveSettings({ ...form, companyName: form.companyName.trim(), taxId: normalizeTaxId(form.taxId), reimburserName: form.reimburserName.trim() || '我', monthlyBudget: canViewBudget ? form.monthlyBudget ?? 0 : undefined, annualBudget: canViewBudget ? form.annualBudget ?? 0 : undefined })
       setError('')
       toast.success('企业设置已保存到数据库，对其他登录成员立即生效')
     } catch (reason) {
@@ -71,7 +72,10 @@ export default function Settings() {
           <form onSubmit={save} className="mt-6 space-y-4">
             <Field label="企业法定名称"><Input disabled={!canEdit} value={form.companyName} onChange={(event) => setForm((current) => ({ ...current, companyName: event.target.value }))} className="h-11 bg-white" /></Field>
             <Field label="统一社会信用代码 / 纳税人识别号" hint="上传发票时自动比对该税号；18 位税号按 GB 32100 核对末位校验码，格式校验不等于税务验真。"><Input disabled={!canEdit} value={form.taxId} onChange={(event) => setForm((current) => ({ ...current, taxId: event.target.value.toUpperCase() }))} className="h-11 bg-white font-mono" />{form.taxId.trim() && (() => { const c = checkTaxIdDetailed(form.taxId); return <span className={`mt-1.5 block text-xs font-normal ${c.ok ? 'text-emerald-700' : 'text-rose-700'}`}>{c.message}</span> })()}</Field>
-            {canViewBudget && <Field label="月度费用预算（元）"><Input disabled={!canEdit} type="number" min="0" step="100" value={form.monthlyBudget ?? 0} onChange={(event) => setForm((current) => ({ ...current, monthlyBudget: Number(event.target.value) }))} className="h-11 bg-white font-mono" /></Field>}
+            {canViewBudget && <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="月度费用预算（元）"><Input disabled={!canEdit} type="number" min="0" step="0.01" value={form.monthlyBudget ?? 0} onChange={(event) => setForm((current) => ({ ...current, monthlyBudget: Number(event.target.value) }))} className="h-11 bg-white font-mono" /></Field>
+              <Field label="年度费用预算（元）"><Input disabled={!canEdit} type="number" min="0" step="0.01" value={form.annualBudget ?? 0} onChange={(event) => setForm((current) => ({ ...current, annualBudget: Number(event.target.value) }))} className="h-11 bg-white font-mono" /></Field>
+            </div>}
             <div className="flex min-h-14 items-center justify-between gap-4 rounded-xl bg-[#f5f7f6] px-4"><div><div className="text-sm font-medium text-ink">待办提醒</div><div className="mt-1 text-xs text-muted-foreground">显示待审批、待打款和抬头异常</div></div><Switch aria-label="开启待办提醒" disabled={!canEdit} checked={form.reminderEnabled} onCheckedChange={(checked) => setForm((current) => ({ ...current, reminderEnabled: checked }))} /></div>
             {!canEdit && <p className="text-xs text-muted-foreground">企业抬头由财务、BOSS 或 admin 维护；预算仅财务与 BOSS 可见。</p>}
             {error && <p role="alert" className="rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-800">{error}</p>}

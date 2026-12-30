@@ -81,6 +81,8 @@ export interface Expense {
   invoiceId?: string
   projectId?: string
   requestId?: string
+  departmentId?: string
+  departmentName?: string
   reimbursementId?: string
   ownerUserId?: string
   ownerName?: string
@@ -117,6 +119,7 @@ export interface CompanySettings {
   companyName: string
   taxId: string
   monthlyBudget?: number
+  annualBudget?: number
   reimburserName: string
   reminderEnabled: boolean
 }

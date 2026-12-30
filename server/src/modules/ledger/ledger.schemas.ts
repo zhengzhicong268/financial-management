@@ -76,6 +76,7 @@ export const updateSettingsSchema = z.object({
   companyName: z.string().trim().min(2, '企业名称至少 2 个字').max(100),
   taxId: taxIdSchema.default(''),
   monthlyBudget: z.number().finite().min(0, '月度预算不能小于 0').max(1_000_000_000).refine(centsCheck, '预算最多两位小数').optional(),
+  annualBudget: z.number().finite().min(0, '年度预算不能小于 0').max(1_000_000_000).refine(centsCheck, '预算最多两位小数').optional(),
   reminderEnabled: z.boolean(),
 })
 

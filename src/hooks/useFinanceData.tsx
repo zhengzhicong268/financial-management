@@ -12,6 +12,7 @@ const defaultSettings: CompanySettings = {
   companyName: '',
   taxId: '',
   monthlyBudget: 0,
+  annualBudget: 0,
   reimburserName: '',
   reminderEnabled: true,
 }
@@ -181,6 +182,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
         companyName: settings.companyName, taxId: settings.taxId || '', reminderEnabled: settings.reminderEnabled,
       }
       if (settings.monthlyBudget !== undefined) body.monthlyBudget = Number(settings.monthlyBudget)
+      if (settings.annualBudget !== undefined) body.annualBudget = Number(settings.annualBudget)
       return apiRequest('/company/settings', { method: 'PATCH', body })
     })
   }, [runAndRefresh])

@@ -40,10 +40,10 @@ function accountRowWithUsername(page, username) {
   return page.locator('tr', { hasText: username }).first()
 }
 
-async function login(page, username, expectedName) {
+async function login(page, username, expectedName, password = 'Mingxi123456') {
   await page.goto(`${baseURL}/login`, { waitUntil: 'networkidle' })
   await page.getByLabel('登录账号').fill(username)
-  await page.getByLabel('登录密码').fill('Mingxi123456')
+  await page.getByLabel('登录密码').fill(password)
   await page.getByRole('button', { name: /登录工作空间/ }).click()
   await page.getByRole('heading', { level: 1, name: /财务总览/ }).waitFor({ timeout: 15000 })
   await page.locator('header').getByText(expectedName, { exact: true }).waitFor()
@@ -1093,9 +1093,11 @@ try {
   await emp.page.goto(`${baseURL}/settings`, { waitUntil: 'networkidle' })
   assert((await emp.page.getByTestId('approval-rule-card').count()) === 0, '普通员工界面不应显示多级审批规则卡片')
   assert((await emp.page.getByLabel('月度费用预算（元）').count()) === 0, '员工设置页显示月度预算输入框')
+  assert((await emp.page.getByLabel('年度费用预算（元）').count()) === 0, '员工设置页显示年度预算输入框')
   await adm.page.goto(`${baseURL}/settings`, { waitUntil: 'networkidle' })
   assert((await adm.page.getByTestId('approval-rule-card').count()) === 0, 'admin 界面不应显示多级审批规则卡片')
   assert((await adm.page.getByLabel('月度费用预算（元）').count()) === 0, 'admin 设置页显示月度预算输入框')
+  assert((await adm.page.getByLabel('年度费用预算（元）').count()) === 0, 'admin 设置页显示年度预算输入框')
   pass('设置页多级审批规则卡片可保存开启，员工与 admin 无此配置入口')
 
   const mlSeller = `E2E多级审批供应商${Math.floor(1000 + Math.random() * 8999)}`
@@ -1141,7 +1143,65 @@ try {
   await fin.page.getByText('报销审批规则已保存，对后续提交和重新提交的单据生效').first().waitFor({ timeout: 15000 })
   pass('超额报销在 UI 上完成「财务初审中 → 待 BOSS 终审 → 待打款」两级流转并恢复默认规则')
 
-  const allErrors = [...fin.errors, ...emp.errors, ...boss.errors, ...adm.errors, ...pwdUser.errors, ...hr.errors]
+  await fin.page.goto(`${baseURL}/settings`, { waitUntil: 'networkidle' })
+  for (let i = 0; i < 30 && !(await fin.page.getByLabel('企业法定名称').inputValue()).trim(); i += 1) await fin.page.waitForTimeout(200)
+  await fin.page.getByLabel('年度费用预算（元）').fill('960000')
+  const [annualSaveResponse] = await Promise.all([
+    fin.page.waitForResponse((response) => response.url().includes('/company/settings') && response.request().method() === 'PATCH'),
+    fin.page.getByRole('button', { name: '保存企业设置' }).click(),
+  ])
+  assert(annualSaveResponse.status() === 200, `年度预算保存接口失败：HTTP ${annualSaveResponse.status()} ${await annualSaveResponse.text()}`)
+  await fin.page.getByText('企业设置已保存到数据库，对其他登录成员立即生效').waitFor({ timeout: 15000 })
+  await adm.page.goto(`${baseURL}/accounts`, { waitUntil: 'networkidle' })
+  await accountRowWithUsername(adm.page, newUsername).getByRole('button', { name: '编辑' }).click()
+  const m2EditDialog = adm.page.getByRole('dialog')
+  await m2EditDialog.getByLabel('所属部门').selectOption({ label: m1RenamedDept })
+  await m2EditDialog.getByLabel('部门管理层').check()
+  await m2EditDialog.getByRole('button', { name: '保存修改' }).click()
+  await adm.page.getByText('账号资料已更新').waitFor({ timeout: 15000 })
+
+  await fin.page.goto(`${baseURL}/budgets`, { waitUntil: 'networkidle' })
+  await fin.page.getByLabel('预算年份').fill('2026')
+  await fin.page.getByLabel('预算周期').selectOption('12')
+  const m2DeptCard = fin.page.locator('[data-testid^="department-budget-"]', { hasText: m1RenamedDept })
+  await m2DeptCard.getByRole('button', { name: `编辑预算 ${m1RenamedDept}` }).waitFor({ timeout: 15000 })
+  await m2DeptCard.getByRole('button', { name: `编辑预算 ${m1RenamedDept}` }).click()
+  const budgetDialog = fin.page.getByRole('dialog')
+  await budgetDialog.getByLabel('部门预算（元）').fill('20000')
+  await budgetDialog.getByRole('button', { name: '保存预算' }).click()
+  await fin.page.getByText(/部门预算已保存/).waitFor({ timeout: 15000 })
+  await m2DeptCard.getByText('¥20,000.00', { exact: true }).waitFor({ timeout: 15000 })
+  await fin.page.getByTestId('company-budget-section').screenshot({ path: path.join(output, 'm2-company-budget-summary.png') })
+  pass('财务设置公司年度预算并在预算管理页配置部门月度预算')
+
+  const m2Manager = await newPageWithWatch('m2-dept-manager')
+  await login(m2Manager.page, newUsername, '界面测试员工', newSecret)
+  await m2Manager.page.getByRole('link', { name: '预算管理', exact: true }).waitFor({ timeout: 15000 })
+  await m2Manager.page.getByRole('link', { name: '财务总览' }).click()
+  await m2Manager.page.getByRole('button', { name: '记录费用' }).click()
+  const m2ExpenseDialog = m2Manager.page.getByRole('dialog')
+  await m2ExpenseDialog.getByLabel('费用日期').fill('2026-12-05')
+  await m2ExpenseDialog.getByLabel('费用用途').fill('M2部门预算测试费用')
+  await m2ExpenseDialog.getByLabel('金额（元）').fill('350')
+  await m2ExpenseDialog.getByRole('button', { name: '保存费用' }).click()
+  await m2Manager.page.getByText('费用已记录到数据库').waitFor({ timeout: 15000 })
+  await m2Manager.page.goto(`${baseURL}/budgets?year=2026&month=12`, { waitUntil: 'networkidle' })
+  await m2Manager.page.getByLabel('预算年份').fill('2026')
+  await m2Manager.page.getByLabel('预算周期').selectOption('12')
+  const ownBudgetCard = m2Manager.page.locator('[data-testid^="department-budget-"]', { hasText: m1RenamedDept })
+  await ownBudgetCard.getByText('¥20,000.00', { exact: true }).waitFor({ timeout: 15000 })
+  await ownBudgetCard.getByText('¥350.00', { exact: true }).waitFor({ timeout: 15000 })
+  assert((await m2Manager.page.getByTestId('company-budget-section').count()) === 0, '部门管理层预算页显示公司预算卡片')
+  assert((await m2Manager.page.locator('[data-testid^="department-budget-"]').count()) === 1, '部门管理层预算页显示多个部门')
+  await m2Manager.page.locator('[data-testid="department-panel"], section[aria-label="部门预算列表"]').last().screenshot({ path: path.join(output, 'm2-department-manager-budget.png') })
+  pass('员工角色兼任部门管理层后可看预算入口，且仅见本部门预算与本部门费用')
+
+  await emp.page.goto(`${baseURL}/budgets`, { waitUntil: 'networkidle' })
+  assert(new URL(emp.page.url()).pathname === '/', '非管理层普通员工直接访问预算页未重定向')
+  assert((await emp.page.getByRole('link', { name: '预算管理', exact: true }).count()) === 0, '非管理层普通员工显示预算管理菜单')
+  pass('非管理层普通员工无预算菜单且直接访问预算路由被拦截')
+
+  const allErrors = [...fin.errors, ...emp.errors, ...boss.errors, ...adm.errors, ...pwdUser.errors, ...hr.errors, ...m2Manager.errors]
   assert(allErrors.length === 0, `浏览器运行期异常：${allErrors.join(' | ')}`)
   console.log(`BACKEND_UI_E2E_PASS checks=${checks.length}`)
 } catch (error) {

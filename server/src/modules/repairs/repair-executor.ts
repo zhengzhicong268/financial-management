@@ -168,7 +168,7 @@ export async function buildPlan(db: Db, repair: RepairCaseLike): Promise<PlanDra
     if (!newOwnerUserId) blockers.push('proposedChanges 必须提供 newOwnerUserId（新的费用归属人用户 ID）')
     if (expense && !expense.deletedAt && expense.items.length > 0) blockers.push(`该费用已关联报销单 ${expense.items[0]?.reimbursement.code || ''}，请先释放费用后再调整归属人`)
     const newOwnerMembership = newOwnerUserId
-      ? await db.membership.findFirst({ where: { companyId: repair.companyId, userId: newOwnerUserId, status: 'ACTIVE', role: { not: 'ADMIN' }, user: { status: 'ACTIVE' } }, select: { role: true, user: { select: { displayName: true } } } })
+      ? await db.membership.findFirst({ where: { companyId: repair.companyId, userId: newOwnerUserId, status: 'ACTIVE', role: { not: 'ADMIN' }, user: { status: 'ACTIVE' } }, select: { role: true, departmentId: true, department: { select: { name: true } }, user: { select: { displayName: true } } } })
       : null
     if (newOwnerUserId && !newOwnerMembership) blockers.push('新归属人不是本公司启用成员，或属于平台 admin（admin 不能拥有业务费用）')
     if (expense && expense.ownerUserId === newOwnerUserId) blockers.push('新归属人与当前归属人相同，无需修正')
@@ -182,7 +182,7 @@ export async function buildPlan(db: Db, repair: RepairCaseLike): Promise<PlanDra
       afterPreview: { ownerUserId: newOwnerUserId, ownerName: newOwnerMembership?.user.displayName || ownerName(newOwnerUserId) },
       blockers,
       apply: async (tx, ctx) => {
-        await tx.expense.update({ where: { id: repair.targetEntityId }, data: { ownerUserId: newOwnerUserId, version: { increment: 1 } } })
+        await tx.expense.update({ where: { id: repair.targetEntityId }, data: { ownerUserId: newOwnerUserId, departmentId: newOwnerMembership?.departmentId ?? null, departmentName: newOwnerMembership?.department?.name ?? '', version: { increment: 1 } } })
         await writeDomainAudit(tx, {
           companyId: repair.companyId, actorUserId: ctx.actorUserId, action: 'expense.repair_owner', entityType: 'Expense', entityId: repair.targetEntityId,
           before: beforeSnapshot, after: { ownerUserId: newOwnerUserId, repairCaseId: repair.id, reason: repair.reason }, requestId: ctx.requestId,

@@ -124,6 +124,7 @@ function serializeExpense(expense: ExpenseWithItems, ownerName = '') {
     ...(expense.invoiceId ? { invoiceId: expense.invoiceId } : {}),
     ...(expense.projectId ? { projectId: expense.projectId } : {}),
     ...(expense.requestId ? { requestId: expense.requestId } : {}),
+    ...(expense.departmentId ? { departmentId: expense.departmentId, departmentName: expense.departmentName } : {}),
     ...(reimbursementId ? { reimbursementId } : {}),
     notes: expense.notes,
     ownerUserId: expense.ownerUserId,
@@ -250,11 +251,11 @@ export class LedgerService {
     if (!rows.length) throw new NotFoundException({ code: 'REIMBURSEMENT_NOT_FOUND', message: '报销单不存在' })
   }
 
-  private settingsResponse(auth: AuthContext, company: { name: string; taxId: string | null; monthlyBudgetCents: bigint; reminderEnabled: boolean }) {
+  private settingsResponse(auth: AuthContext, company: { name: string; taxId: string | null; monthlyBudgetCents: bigint; annualBudgetCents: bigint; reminderEnabled: boolean }) {
     return {
       companyName: company.name,
       taxId: company.taxId || '',
-      ...(canViewCompanyBudget(auth) ? { monthlyBudget: centsToYuan(company.monthlyBudgetCents) } : {}),
+      ...(canViewCompanyBudget(auth) ? { monthlyBudget: centsToYuan(company.monthlyBudgetCents), annualBudget: centsToYuan(company.annualBudgetCents) } : {}),
       reimburserName: auth.name,
       reminderEnabled: company.reminderEnabled,
     }
@@ -273,6 +274,7 @@ export class LedgerService {
         name: input.companyName,
         taxId: input.taxId ? input.taxId.toUpperCase() : null,
         ...(canViewCompanyBudget(auth) && input.monthlyBudget !== undefined ? { monthlyBudgetCents: yuanToCents(input.monthlyBudget) } : {}),
+        ...(canViewCompanyBudget(auth) && input.annualBudget !== undefined ? { annualBudgetCents: yuanToCents(input.annualBudget) } : {}),
         reminderEnabled: input.reminderEnabled,
       },
     })
@@ -440,12 +442,13 @@ export class LedgerService {
   async createExpense(auth: AuthContext, input: CreateExpenseInput, requestId?: string) {
     this.requireBusinessWriter(auth)
     const ownerUserId = input.ownerUserId && isApproverRole(auth.role) ? input.ownerUserId : auth.userId
-    if (ownerUserId !== auth.userId) {
-      const membership = await this.prisma.membership.findFirst({ where: { companyId: auth.companyId, userId: ownerUserId, status: 'ACTIVE' } })
-      if (!membership) throw new BadRequestException({ code: 'OWNER_NOT_IN_COMPANY', message: '指定费用归属人不在当前公司' })
-    }
     await this.assertInvoiceLinkAllowed(this.prisma, auth, input.invoiceId)
     const created = await this.prisma.$transaction(async (tx) => {
+      const ownerMembership = await tx.membership.findFirst({
+        where: { companyId: auth.companyId, userId: ownerUserId, status: 'ACTIVE' },
+        include: { department: { select: { id: true, name: true } } },
+      })
+      if (!ownerMembership) throw new BadRequestException({ code: 'OWNER_NOT_IN_COMPANY', message: '指定费用归属人不在当前公司' })
       await assertProjectBudgetAllowed(tx, auth.companyId, input.projectId, yuanToCents(input.amount))
       const row = await tx.expense.create({
         data: {
@@ -461,10 +464,12 @@ export class LedgerService {
           notes: input.notes,
           invoiceId: input.invoiceId || null,
           projectId: input.projectId || null,
+          departmentId: ownerMembership.departmentId,
+          departmentName: ownerMembership.department?.name || '',
         },
         include: expenseInclude,
       })
-      await this.audit(tx, auth, 'expense.create', 'Expense', row.id, undefined, { title: input.title, amount: input.amount, ownerUserId }, requestId)
+      await this.audit(tx, auth, 'expense.create', 'Expense', row.id, undefined, { title: input.title, amount: input.amount, ownerUserId, departmentId: ownerMembership.departmentId }, requestId)
       return row
     })
     const ownerNames = await this.namesMap(this.prisma, [created.ownerUserId])

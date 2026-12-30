@@ -69,6 +69,7 @@ model Company {
   currency            String   @default("CNY")
   timezone            String   @default("Asia/Shanghai")
   monthlyBudgetCents  BigInt   @default(0)
+  annualBudgetCents   BigInt   @default(0)
   reminderEnabled     Boolean  @default(true)
   status              String   @default("active")
   createdAt           DateTime @default(now())
@@ -85,6 +86,7 @@ model Company {
   repairCases         DataRepairCase[]
   approvalRule        ApprovalRule?
   departments         Department[]
+  departmentBudgets   DepartmentBudget[]
 
   @@map("companies")
 }
@@ -116,12 +118,33 @@ model Department {
   createdAt   DateTime     @default(now())
   updatedAt   DateTime     @updatedAt
 
-  company     Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  memberships Membership[]
+  company           Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  memberships       Membership[]
+  departmentBudgets DepartmentBudget[]
+  expenses          Expense[]
 
   @@unique([companyId, name])
   @@index([companyId, active])
   @@map("departments")
+}
+
+model DepartmentBudget {
+  id           String     @id @default(uuid()) @db.Uuid
+  companyId    String     @db.Uuid
+  departmentId String     @db.Uuid
+  year         Int
+  month        Int        @default(0)
+  budgetCents  BigInt     @default(0)
+  updatedById  String?    @db.Uuid
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  company      Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  department   Department @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, departmentId, year, month])
+  @@index([companyId, departmentId, year])
+  @@map("department_budgets")
 }
 
 model Membership {
@@ -258,6 +281,8 @@ model Expense {
   invoiceId     String?         @db.Uuid
   projectId     String?         @db.Uuid
   requestId     String?         @db.Uuid
+  departmentId  String?         @db.Uuid
+  departmentName String         @default("")
   version       Int             @default(1)
   deletedAt     DateTime?
   createdAt     DateTime        @default(now())
@@ -265,8 +290,10 @@ model Expense {
 
   company       Company         @relation(fields: [companyId], references: [id], onDelete: Restrict)
   invoice       Invoice?        @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  department    Department?     @relation(fields: [departmentId], references: [id], onDelete: SetNull)
   items         ReimbursementItem[]
 
+  @@index([companyId, departmentId, expenseDate])
   @@index([companyId, expenseDate])
   @@index([companyId, ownerUserId, expenseDate])
   @@index([companyId, category])

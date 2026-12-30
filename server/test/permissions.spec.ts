@@ -9,6 +9,8 @@ import {
   canRegisterOfflinePayment,
   canViewAccount,
   canViewCompanyBudget,
+  canViewDepartmentBudget,
+  canEditDepartmentBudget,
   expenseOwnerScope,
   manageableRolesFor,
   type RoleActor,
@@ -56,6 +58,13 @@ describe('服务端角色权限与数据范围', () => {
     expect(canViewCompanyBudget(actor('employee'))).toBe(false)
     expect(canViewCompanyBudget(actor('hr'))).toBe(false)
     expect(canViewCompanyBudget(actor('admin'))).toBe(false)
+    expect(canEditDepartmentBudget(actor('finance'))).toBe(true)
+    expect(canEditDepartmentBudget(actor('boss'))).toBe(true)
+    expect(canViewDepartmentBudget({ role: 'employee', departmentId: 'd-1', isDepartmentManager: true })).toBe(true)
+    expect(canViewDepartmentBudget({ role: 'hr', departmentId: 'd-1', isDepartmentManager: true })).toBe(true)
+    expect(canViewDepartmentBudget({ role: 'employee', departmentId: 'd-1', isDepartmentManager: false })).toBe(false)
+    expect(canViewDepartmentBudget({ role: 'employee', departmentId: null, isDepartmentManager: true })).toBe(false)
+    expect(canViewDepartmentBudget({ role: 'admin', isDepartmentManager: false })).toBe(false)
   })
 
   it('部门分配与管理层授权遵循最小权限', () => {
