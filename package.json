@@ -22,8 +22,7 @@
     "start:lan-https": "node scripts/lan-https-server.mjs",
     "prod:init": "node scripts/init-production.mjs",
     "test:https:lan": "node scripts/verify-lan-https.mjs",
-    "test:https:prod": "node scripts/verify-docker-prod.mjs",
-    "start:tunnel-bridge": "node scripts/http-tunnel-bridge.mjs"
+    "test:https:prod": "node scripts/verify-docker-prod.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.2.2",
