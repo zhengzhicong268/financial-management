@@ -85,7 +85,7 @@
 
 - 保持 Gitee 为主仓 `origin`，GitHub 为同步镜像 `github`。每次确认提交后先推 `origin master`，再推 `github master`，推送后比较两边远程提交 SHA。
 - GitHub 首次 Actions 已触发，但截至本规划记录时两个 `ubuntu-latest` 任务仍未分配到运行器，`runner_id` 为空。这不是测试失败，不应通过反复取消重跑制造更多排队任务。
-- 下一次提交会触发新的工作流。若两个工作流长时间均未分配运行器，再检查仓库 Actions 设置、账号 Actions 用量／账单限制及 GitHub 托管运行器状态；必要时在确认仓库权限后取消旧排队任务。
+- CI 工作流支持 `push`、Pull Request 和手动 `workflow_dispatch`。通过 GitHub Git Data API 移动引用而未自动产生 push 工作流时，使用手动触发对最新 `master` 补跑。若多个工作流长时间均未分配运行器，再检查仓库 Actions 设置、账号 Actions 用量／账单限制及 GitHub 托管运行器状态；必要时在确认仓库权限后取消旧排队任务。
 - 在 GitHub 托管运行器结果返回前，以本地 `npm run lint`、`npm run build`、后端构建／单测、`npm run test:e2e` 和 `npm run check:opensource` 作为合并与推送门槛。
 
 ## 6. 建议立即执行的下一批任务
