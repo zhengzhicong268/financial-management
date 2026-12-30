@@ -1,7 +1,4 @@
-/**
- * 前后端联通浏览器 E2E 验收（Playwright + 真实后端 + PostgreSQL）。
- * 前置条件：BASE_URL 指向已代理到测试后端的前端；测试库已通过 smoke-ledger.mjs 初始化固定账号。
- */
+/** 前后端联通浏览器 E2E 验收（Playwright + 真实后端 + PostgreSQL）。 */
 import { chromium } from 'playwright'
 import { existsSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
@@ -778,7 +775,6 @@ try {
   assert(fsMod.readFileSync(extractPath).subarray(0, 5).toString() === '%PDF-', '提取页 PDF 输出无效')
   fs.rmSync(tmpUiDir, { recursive: true, force: true })
   pass('工具页完成本地 PDF 合并与指定页提取，临时产物已清理')
-
 
   // ===== P1 + 工资/个人工资核算 浏览器验收 =====
   // 1. 员工个人工资核算页：角色菜单隔离 + 15000 月薪精确算出个税 207.45

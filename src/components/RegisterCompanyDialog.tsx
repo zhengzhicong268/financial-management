@@ -16,7 +16,6 @@ interface Props {
   onRegistered: (username: string) => void
 }
 
-/** 创始人自助创建新企业工作空间：创建人自动成为本公司 BOSS，并立即自动登录。 */
 export default function RegisterCompanyDialog({ open, onOpenChange, onRegistered }: Props) {
   const { login } = useAuth()
   const [companyName, setCompanyName] = useState('')

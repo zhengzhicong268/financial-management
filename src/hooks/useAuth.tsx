@@ -13,7 +13,6 @@ interface LocalDevAccount {
   description: string
 }
 
-/** 仅用于登录页快捷填入 server/scripts/seed-dev.mjs 写入数据库的本地开发账号。 */
 export const localDevAccounts: LocalDevAccount[] = [
   { id: 'local-finance', username: 'finance', password: 'Mingxi123456', name: '周予安', role: 'finance', description: '审批、报销统计与线下打款登记' },
   { id: 'local-boss', username: 'boss', password: 'Mingxi123456', name: '陈明远', role: 'boss', description: '审批、报销统计与团队账号管理' },

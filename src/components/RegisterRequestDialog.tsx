@@ -17,7 +17,6 @@ interface Props {
   onSubmitted: (username: string) => void
 }
 
-/** 未登录访客在登录页凭公司邀请码提交「加入公司申请」，精准进入对应公司人事的审核队列。 */
 export default function RegisterRequestDialog({ open, onOpenChange, initialUsername = '', initialInviteCode = '', onSubmitted }: Props) {
   const [inviteCode, setInviteCode] = useState(initialInviteCode.toUpperCase())
   const [username, setUsername] = useState(initialUsername)

@@ -1,7 +1,4 @@
-/**
- * 启动本机 MinIO 开发实例（默认 127.0.0.1:9000，控制台 http://127.0.0.1:9001）。
- * 数据持久化在 tools/minio-data（已 gitignore）。
- */
+/** 启动本机 MinIO 开发实例（默认 127.0.0.1:9000，控制台 http://127.0.0.1:9001）。 */
 import { existsSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import path from 'node:path'

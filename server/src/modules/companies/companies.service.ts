@@ -33,7 +33,6 @@ export class CompaniesService {
   }
 
   async registerCompany(input: RegisterCompanyInput) {
-    // 1A 决策：开关控制自助建公司；创始人自动成为本公司 BOSS，平台 admin 仍由初始化令牌管理
     if (!this.config.get<boolean>('ALLOW_COMPANY_CREATION', true)) {
       throw new ForbiddenException({ code: 'COMPANY_CREATION_DISABLED', message: '当前服务器未开放自助创建企业，请联系系统管理员开通' })
     }

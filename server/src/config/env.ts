@@ -21,7 +21,6 @@ const envSchema = z.object({
   S3_FORCE_PATH_STYLE: z.enum(['true', 'false']).default('true').transform((value) => value === 'true'),
   BACKUP_OUTPUT_DIR: z.string().optional(),
   AUTO_BACKUP_CONFIG_PATH: z.string().optional(),
-  // 1A 决策：默认允许公开自助创建企业工作空间；公网/封闭部署可设 ALLOW_COMPANY_CREATION=false 关闭
   ALLOW_COMPANY_CREATION: z.enum(['true', 'false']).default('true').transform((value) => value === 'true'),
 })
 

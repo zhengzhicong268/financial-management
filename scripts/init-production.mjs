@@ -1,9 +1,4 @@
-/**
- * 一键初始化生产部署配置：
- * - 生成 .env.production（强随机 POSTGRES_PASSWORD、BOOTSTRAP_ADMIN_TOKEN）
- * - 自动生成包含域名与本机 IP SAN 的 HTTPS 证书（certs/）
- * 用法：node scripts/init-production.mjs --domain finance.example.com [--ip 1.2.3.4] [--force-cert]
- */
+/** 一键初始化生产部署配置。 */
 import { writeFileSync, existsSync, copyFileSync } from 'node:fs'
 import path from 'node:path'
 import { randomBytes } from 'node:crypto'

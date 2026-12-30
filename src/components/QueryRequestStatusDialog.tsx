@@ -23,7 +23,6 @@ function formatTime(value?: string) {
   return new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(value))
 }
 
-/** 登录页公开查询本人注册申请进度：仅显示状态与驳回原因，不暴露真实姓名、备注或密码信息。 */
 export default function QueryRequestStatusDialog({ open, onOpenChange, initialUsername = '', onGoLogin, onReapply }: Props) {
   const [username, setUsername] = useState(initialUsername)
   const [result, setResult] = useState<StatusResponse | null>(null)

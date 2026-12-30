@@ -1,12 +1,4 @@
-/**
- * 对象存储端到端集成测试（使用真实官方 MinIO 服务端，不使用 mock）：
- * 1) 一次性 PostgreSQL 测试库（测完自动删除，绝不触碰 mingxi_dev）
- * 2) 真实 MinIO 二进制（找不到时 Windows 自动调用 setup:minio 从国内镜像下载到 tools/minio/）
- * 3) 先以 local 磁盘启动后端上传历史附件，再重启切到 STORAGE_DRIVER=s3：
- *    验证旧本地附件仍可读、新附件写入对象存储、DB objectBucket 正确、绕过 API 直读字节一致、
- *    SHA-256 去重不写重复对象、越权 403、桶不存在自动创建、后端重启持久化、S3 附件备份导出脚本。
- * 若需直接对阿里云 OSS / 腾讯云 COS / 远程 MinIO 验证，可设 S3_TEST_EXTERNAL=1 并配置外部 S3_* 环境变量。
- */
+/** 对象存储端到端集成测试（使用真实官方 MinIO 服务端，不使用 mock）。 */
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'

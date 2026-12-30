@@ -18,7 +18,6 @@ interface PriceRow { id: string; price: string; qty: string }
 const MM_TO_PT = 72 / 25.4
 
 export default function Tools() {
-  // ---------- 拍照合并 PDF ----------
   const [photos, setPhotos] = useState<PhotoItem[]>([])
   const [autoRectify, setAutoRectify] = useState(true)
   const [a4Mode, setA4Mode] = useState(false)
@@ -93,7 +92,6 @@ export default function Tools() {
     }
   }
 
-  // ---------- PDF 工具箱 ----------
   const [mergeFiles, setMergeFiles] = useState<File[]>([])
   const [mergingPdf, setMergingPdf] = useState(false)
   const [singlePdf, setSinglePdf] = useState<File | null>(null)
@@ -149,7 +147,6 @@ export default function Tools() {
     }
   }
 
-  // ---------- 号码校验与金额大写 ----------
   const [taxInput, setTaxInput] = useState('')
   const [invInput, setInvInput] = useState('')
   const [idInput, setIdInput] = useState('')

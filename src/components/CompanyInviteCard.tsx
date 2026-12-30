@@ -4,7 +4,6 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { apiRequest } from '@/lib/api'
 
-/** 人事/BOSS/admin 在「账号管理」中查看、复制和重置本公司邀请码，供新员工绑定。 */
 export default function CompanyInviteCard() {
   const [info, setInfo] = useState<{ companyName: string; inviteCode: string } | null>(null)
   const [resetArmed, setResetArmed] = useState(false)

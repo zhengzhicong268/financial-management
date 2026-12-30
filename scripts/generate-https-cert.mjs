@@ -1,11 +1,4 @@
-/**
- * 生成局域网/自部署 HTTPS 证书（纯 JS selfsigned，无需系统 openssl）。
- * 输出：certs/privkey.pem、certs/fullchain.pem（有效期 365 天，避免 Chrome 对超过 398 天证书报 NET::ERR_CERT_VALIDITY_TOO_LONG）。
- * 用法：
- *   npm run cert:generate
- *   node scripts/generate-https-cert.mjs --domain finance.example.com --ip 192.168.1.50
- * 正式公网环境可把云厂商签发的正规 CA 证书内容分别覆盖到这两个文件后重启网关/Nginx，浏览器即无证书警告。
- */
+/** 生成局域网/自部署 HTTPS 证书（纯 JS selfsigned，无需系统 openssl）。 */
 import { createRequire } from 'node:module'
 import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'

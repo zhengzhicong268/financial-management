@@ -1,7 +1,4 @@
-/**
- * 一键执行：一次性 PostgreSQL 测试库 + 真实后端(3001) + 真实 HTTP 冒烟 + Vite 前端(5174) + Playwright UI E2E。
- * 测试结束后自动关闭子进程并删除本次创建的临时测试数据库，不触碰 mingxi_dev。
- */
+/** 一键执行：一次性 PostgreSQL 测试库 + 真实后端(3001) + 真实 HTTP 冒烟 + Vite 前端(5174) + Playwright UI E2E。 */
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'

@@ -45,7 +45,6 @@ function angleDeg(a: Point, v: Point, b: Point): number {
   return (Math.acos(Math.max(-1, Math.min(1, cos))) * 180) / Math.PI
 }
 
-/** 从灰度像素中检测纸张/票据四角（tl, tr, br, bl）。非矩形或置信度不足时返回 null。 */
 export function findPaperQuad(gray: Uint8Array, width: number, height: number): Point[] | null {
   if (gray.length < width * height || width < 20 || height < 20) return null
   const threshold = Math.max(otsuThreshold(gray), 65)
@@ -120,7 +119,6 @@ function solveLinear(matrix: number[][], rhs: number[]): number[] {
   return a.map((row) => row[n])
 }
 
-/** 对 RGBA 像素按四边形做双线性透视拉正。返回拉正后的宽高与像素。 */
 export function warpRgbaPerspective(srcRgba: Uint8ClampedArray, srcW: number, srcH: number, quad: Point[]) {
   const dist = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y)
   let outW = Math.round((dist(quad[0], quad[1]) + dist(quad[3], quad[2])) / 2)

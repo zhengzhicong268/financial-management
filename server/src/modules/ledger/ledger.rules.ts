@@ -69,7 +69,6 @@ export type AdvanceDecision =
   | { ok: true; plan: AdvancePlan }
   | { ok: false; statusCode: number; code: string; message: string }
 
-/** 未接入银行 API 前按已确认产品决策允许财务/BOSS 审批自己提交的报销，但不允许跳过流程。 */
 export function planAdvance(
   actor: { role: ApiRole; userId: string },
   target: { status: ReimbursementStatus; applicantUserId: string },

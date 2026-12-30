@@ -1,8 +1,5 @@
 #!/usr/bin/env node
-/**
- * 备份与恢复端到端自测（只在一次性临时数据库和临时附件目录上运行，绝不触碰 mingxi_dev 业务数据）。
- * 运行：npm run test:backup
- */
+/** 备份与恢复端到端自测（只在一次性临时数据库和临时附件目录上运行，绝不触碰 mingxi_dev 业务数据）。 */
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'

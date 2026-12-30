@@ -12,7 +12,6 @@ interface Props {
   bare?: boolean
 }
 
-/** 共用原始发票附件卡片：带在线预览（PDF/图片）与下载，直接内嵌在详情弹窗或报销审批明细中。 */
 export function AttachmentPreviewCard({ attachments, title = '原始发票附件（已存服务器）', bare = false }: Props) {
   const [previewFile, setPreviewFile] = useState<{ url: string; fileName: string; mimeType: string } | null>(null)
   const [busy, setBusy] = useState('')

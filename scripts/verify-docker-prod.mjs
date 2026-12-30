@@ -1,8 +1,4 @@
-/**
- * 对正在运行的生产 Docker 测试栈（docker-compose.prod.yml）做端到端验收：
- * 强制 COOKIE_SECURE=true、Secure Cookie、Argon2 登录、HTTPS 反代 multipart 上传、附件下载回环与 admin 边界。
- * 可用 PROD_TEST_BASE 指定入口（默认 https://127.0.0.1:18443）。
- */
+/** 对正在运行的生产 Docker 测试栈（docker-compose.prod.yml）做端到端验收： 强制 COOKIE_SECURE=true、Secure Cookie、Argon2 登录、HTTPS 反代 multipart 上传、附件下载回环与 admin 边界。 */
 import { readFileSync, existsSync } from 'node:fs'
 import path from 'node:path'
 import { chromium } from 'playwright'

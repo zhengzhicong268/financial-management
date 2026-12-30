@@ -95,7 +95,6 @@ export class RepairsService {
   }
 
   async execute(auth: AuthContext, id: string, requestId?: string) {
-    // 生产规则：执行器只能由财务或 BOSS 触发；admin 不能复核也不能直接改账
     if (!['finance', 'boss'].includes(auth.role)) {
       throw new ForbiddenException({ code: 'REPAIR_EXECUTE_FORBIDDEN', message: '只有财务或 BOSS 角色可以执行已复核通过的账务修正工单' })
     }

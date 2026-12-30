@@ -71,7 +71,6 @@ export default function Repairs() {
   const [previewTicketTitle, setPreviewTicketTitle] = useState('')
   const [busy, setBusy] = useState(false)
 
-  // 新建工单表单
   const [type, setType] = useState<RepairTypeKey>('DUPLICATE_INVOICE')
   const [targetEntityId, setTargetEntityId] = useState('')
   const [newOwnerUserId, setNewOwnerUserId] = useState('')

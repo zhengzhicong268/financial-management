@@ -1,7 +1,4 @@
-/**
- * 局域网 HTTPS 网关验收脚本（默认对 https://127.0.0.1:3443 验收，可用 LAN_HTTPS_BASE 覆盖）。
- * 只执行登录、读取与一次故意内容不符的失败上传（魔数校验拒绝，不写入任何业务数据）。
- */
+/** 局域网 HTTPS 网关验收脚本（默认对 https://127.0.0.1:3443 验收，可用 LAN_HTTPS_BASE 覆盖）。 */
 import { chromium } from 'playwright'
 import { existsSync } from 'node:fs'
 

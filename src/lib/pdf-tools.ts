@@ -1,4 +1,3 @@
-/** 解析页码范围如 "1-3,5,8-9"，返回去重后的 0 基页索引；非法页码抛错 */
 export function parsePageRanges(spec: string, totalPages: number): number[] {
   const clean = spec.trim()
   if (!totalPages || totalPages < 1) throw new Error('PDF 文件没有可用页面')

@@ -34,7 +34,6 @@ export function canCreateBusinessRecords(actor: { role: ApiRole }): boolean {
   return actor.role !== 'admin'
 }
 
-/** 当前未接银行 API：按产品决策允许财务/BOSS 处理审批，不额外禁止自审批。 */
 export function canApproveReimbursement(actor: RoleActor): boolean {
   return canManageBusinessLedger(actor)
 }

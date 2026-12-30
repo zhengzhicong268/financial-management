@@ -245,8 +245,6 @@ export class LedgerService {
     if (!rows.length) throw new NotFoundException({ code: 'REIMBURSEMENT_NOT_FOUND', message: '报销单不存在' })
   }
 
-  // -------------------- 企业设置 --------------------
-
   async getSettings(auth: AuthContext) {
     const company = await this.prisma.company.findUniqueOrThrow({ where: { id: auth.companyId } })
     return {
@@ -283,8 +281,6 @@ export class LedgerService {
       reminderEnabled: company.reminderEnabled,
     }
   }
-
-  // -------------------- 发票 --------------------
 
   private async validateAttachmentIds(db: DbOrTx, auth: AuthContext, attachmentIds: string[]) {
     const uniqueIds = [...new Set(attachmentIds)]
@@ -424,8 +420,6 @@ export class LedgerService {
     })
   }
 
-  // -------------------- 费用 --------------------
-
   async listExpenses(auth: AuthContext) {
     const ownerScope = ['employee', 'hr'].includes(auth.role) ? { ownerUserId: auth.userId } : {}
     const rows = await this.prisma.expense.findMany({
@@ -527,8 +521,6 @@ export class LedgerService {
       await this.audit(tx, auth, 'expense.delete', 'Expense', id, { title: current.title, amount: centsToYuan(current.amountCents) }, { deleted: true }, requestId)
     })
   }
-
-  // -------------------- 报销单 --------------------
 
   async listReimbursements(auth: AuthContext) {
     const scope = ['finance', 'boss', 'admin'].includes(auth.role) ? {} : { applicantUserId: auth.userId }

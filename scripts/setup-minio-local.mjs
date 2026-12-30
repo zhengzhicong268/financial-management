@@ -1,7 +1,4 @@
-/**
- * 免 Docker 下载官方 MinIO 服务端二进制到 tools/minio/（已 gitignore），方便本机直接体验对象存储。
- * Windows 优先走国内镜像 dl.minio.org.cn；其他平台走官方 dl.min.io。
- */
+/** 免 Docker 下载官方 MinIO 服务端二进制到 tools/minio/（已 gitignore），方便本机直接体验对象存储。 */
 import { createWriteStream, existsSync, mkdirSync, rmSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { Readable } from 'node:stream'

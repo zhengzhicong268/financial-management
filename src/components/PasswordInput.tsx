@@ -7,7 +7,6 @@ interface PasswordInputProps extends Omit<ComponentProps<typeof Input>, 'type'> 
   leadingIcon?: ReactNode
 }
 
-/** 统一带眼睛图标「显示/隐藏」切换的密码输入框。 */
 export function PasswordInput({ className, leadingIcon, ...props }: PasswordInputProps) {
   const [visible, setVisible] = useState(false)
   return (

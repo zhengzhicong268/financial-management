@@ -1,10 +1,5 @@
 #!/usr/bin/env node
-/**
- * 明晰财务本地恢复 CLI（安全版）：
- * - 不加 --yes：只做干跑预检（校验压缩包 SHA-256、解压内每个文件哈希、打印计划），绝不改动数据库或附件目录。
- * - 加 --yes：先为已有数据的当前库自动做一次 pre-restore 兜底备份，再重建目标库并用 pg_restore 恢复，
- *   最后恢复并核对行数、合并补齐缺失附件（绝不删除备份后新产生的文件）。
- */
+/** 明晰财务本地恢复 CLI。 */
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'

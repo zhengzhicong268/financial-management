@@ -11,7 +11,6 @@ export function useImeInput(externalValue: string, onCommit: (value: string) => 
   const [lastExternal, setLastExternal] = useState(externalValue)
   const [composing, setComposing] = useState(false)
 
-  // 外部值变化（清空筛选、从全局搜索跳转等）且非输入组合中时同步本地草稿
   if (externalValue !== lastExternal) {
     setLastExternal(externalValue)
     if (!composing) setDraft(externalValue)

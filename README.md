@@ -100,15 +100,15 @@
 - 财务与 BOSS 可查看「报销统计」，包含待报销、未报销、待打款、已报销和合计；**admin 为纯维护与开发测试账号，侧边栏不再显示报销统计、薪酬核算、收支台账、项目预算与申请借款入口**。
 - 人事、BOSS 与 admin 可进入「账号管理」，但可查看、创建和修改的账号范围不同。
 
-#### 企业创建与员工绑定公司闭环（1A + 2A 已确认实现）
+#### 企业创建与员工绑定公司闭环
 
 底层模型为 `User`（人）与 `Company`（公司）通过 `Membership`（`companyId + userId + role + status`）形成多对多绑定；每次登录会话绑定一个 `membershipId`，所有台账与权限均按 `auth.companyId` 强制隔离。
 
-- **1A 创始人自助创建新企业**：登录页新增「创建新企业工作空间（刚开始使用）」入口，调用公开接口 `POST /api/v1/companies/register`（`/companies/public-config` 返回开关状态供前端控制按钮显隐）。
+- **创始人自助创建新企业**：登录页新增「创建新企业工作空间（刚开始使用）」入口，调用公开接口 `POST /api/v1/companies/register`（`/companies/public-config` 返回开关状态供前端控制按钮显隐）。
   - 由环境变量 **`ALLOW_COMPANY_CREATION`** 控制（默认 `true`；公网封闭部署设为 `false` 时前端隐藏入口，后端返回 403 `COMPANY_CREATION_DISABLED`）。
   - 创始人填写企业名称、统一社会信用代码（选填）、姓名、账号、密码（最少 6 位含大小写）后，事务内一次性创建 `Company` + `User` + `Membership`，**创建人角色固定为本公司 `BOSS`**（平台 `admin` 仍只由初始化令牌或已有 admin 管理，bootstrap 创建公司时也会生成邀请码）。
   - 校验同名启用企业（409 `COMPANY_NAME_EXISTS`，提示改用邀请码加入）与重复统一社会信用代码（409 `COMPANY_TAX_ID_EXISTS`）和重复账号名；创建成功后前端自动用新账号登录进入该公司工作台。
-- **2A 公司邀请码绑定新员工**：`companies.inviteCode` 为全局唯一 10 位无歧义字符码（迁移 `202612300004_company_invite_code` 已自动为存量公司生成）。
+- **公司邀请码绑定新员工**：`companies.inviteCode` 为全局唯一 10 位无歧义字符码（迁移 `202612300004_company_invite_code` 已自动为存量公司生成）。
   - HR、BOSS、admin 可在「账号管理」顶部的「**公司邀请码**」卡片查看、复制邀请码或复制带 `?invite=` 参数的**邀请链接**，也可两步确认「重置邀请码」（接口 `GET/POST /api/v1/companies/current/invite-code[/reset]`，仅 `hr/boss/admin` 可用，普通员工 403）。重置后**旧码立即失效**，已绑定成员和已有会话不受影响。
   - 登录页「申请加入公司（人事审核）」弹窗**强制要求填写公司邀请码**（`POST /account-requests` 必填 `inviteCode`），打开 `?invite=` 链接自动填入；后端**只按邀请码定位启用中的公司**（废除了旧版默认塞进第一家公司的逻辑），无效码返回 400 `INVALID_INVITE_CODE`。
   - 申请精准进入目标公司的 `companyId` 队列，**只有该公司的人事（HR）能在审核面板看到并处理**；人事批准后在本公司创建 `Membership` 完成绑定。不同公司邀请码相互隔离，不会串号。
@@ -431,7 +431,7 @@ npm run start:minio    # 启动本机 MinIO：API http://127.0.0.1:9000，控制
   - 留痕：所有改账写入 `AuditLog`（业务实体变更日志 + `repair_case.execute` 工单日志），并把人类可读的 `beforeSnapshot` / `afterSnapshot`（金额转元、日期转字符串，BigInt 不会泄漏序列化错误）持久化到工单，前端可展开对比查看。
 - 数据库层正金额 CHECK、单报销单有效打款唯一索引、同一费用有效报销明细唯一索引；事务行锁与审计日志。
 
-**尚未实现（不要当成已有功能测试）**：
+**尚未实现**：
 - 附件杀毒引擎扫描、前端直传对象存储的短时签名外链与自动跨桶迁移工具（当前已支持切换 S3/MinIO/OSS/COS 对象存储，本地与对象存储平滑共存读取，含 `backup:s3` 异地导出脚本）、服务端 OCR Worker；
 - 公网证书 ACME 自动续签、登录限流（Redis）、企业微信/钉钉外部消息推送与异地容灾自动同步（**公网 HTTPS Docker 编排与局域网 HTTPS 网关已实现**，本机与计划任务备份、恢复演练已实现）；负数/红字发票仍不支持。
 

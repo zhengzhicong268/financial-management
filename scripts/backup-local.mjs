@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** 明晰财务本地备份 CLI：备份 PostgreSQL 指定库 + 原始发票附件目录。用法见 --help。 */
+/** 明晰财务本地备份 CLI：备份 PostgreSQL 指定库 + 原始发票附件目录。 */
 import path from 'node:path'
 import { createBackupArchive, loadDbConfig, REPO_ROOT } from './lib/local-backup.mjs'
 

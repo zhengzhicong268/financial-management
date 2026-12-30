@@ -12,7 +12,6 @@ const toDbRole: Record<ApiRole, RoleCode> = {
 const toApiRole = (role: RoleCode) => role.toLowerCase() as ApiRole
 
 function requireRequestReviewer(actor: AuthContext) {
-  // 按产品决策：注册申请由人事（HR）处理；最高管理员 admin 保留处理权限用于开发运维。
   if (actor.role !== 'hr' && actor.role !== 'admin') {
     throw new ForbiddenException({ code: 'REQUEST_REVIEW_SCOPE_DENIED', message: '只有人事（HR）或 admin 可以查看和处理账号注册申请' })
   }
@@ -64,14 +63,12 @@ export class AccountRequestsService {
     const [existingUser, existingPending, company] = await Promise.all([
       this.prisma.user.findUnique({ where: { usernameNormalized: username }, select: { id: true } }),
       this.prisma.accountRequest.findFirst({ where: { usernameNormalized: username, status: 'PENDING' }, select: { id: true } }),
-      // 2A 决策：只按公司邀请码定位目标公司，绝不再默认塞进第一家启用公司
       this.prisma.company.findFirst({ where: { inviteCode, status: 'active' } }),
     ])
     if (existingUser) throw new ConflictException({ code: 'USERNAME_EXISTS', message: '该登录账号已经存在，请直接登录或更换登录账号' })
     if (existingPending) throw new ConflictException({ code: 'REGISTER_REQUEST_PENDING', message: '该登录账号已有一条待人事审核的申请，请耐心等待，不要重复提交' })
     if (!company) throw new BadRequestException({ code: 'INVALID_INVITE_CODE', message: '公司邀请码无效或该公司已停用，请向公司人事或老板核对邀请码' })
 
-    // 密码入库前立即做 Argon2id 哈希，任何环节都不落盘明文密码；批准开通时直接复用哈希创建 User。
     const passwordHash = await this.passwords.hash(input.password)
     const created = await this.prisma.accountRequest.create({
       data: { companyId: company.id, usernameNormalized: username, displayName: name, passwordHash, note },

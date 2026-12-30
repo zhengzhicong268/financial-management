@@ -1,12 +1,4 @@
-/**
- * 零 Docker 局域网 HTTPS 网关：
- * - 同源托管前端生产构建产物 dist/（SPA fallback index.html，含 pdfjs-cmaps / standard_fonts）
- * - 将 /api/* 反向代理到本地后端（默认 http://127.0.0.1:3000），透传 Cookie 与流式 multipart 上传
- * - 转发 X-Forwarded-Proto: https（配合后端 trustProxy 与 COOKIE_SECURE=true 使用）
- * - 同一端口兼容误输入 http://IP:端口：首字节嗅探，明文 HTTP 自动 302 跳转到 https://，TLS 流量正常转发
- *
- * 启动：npm run start:lan-https（可用 --port 3443 或环境变量 LAN_HTTPS_PORT 指定端口）
- */
+/** 零 Docker 局域网 HTTPS 网关。 */
 import { createServer as createHttpsServer } from 'node:https'
 import { request as httpRequest } from 'node:http'
 import { createServer as createNetServer, connect as netConnect } from 'node:net'

@@ -1,9 +1,4 @@
-/**
- * 公网隧道本地桥接器（纯 HTTP 监听回环，供 cloudflared / localhost.run / ngrok 等 HTTPS 隧道回源）：
- * - 公网 HTTPS 证书由隧道边缘终止，桥接器在本地回环上跑 HTTP，因此不会发生 80->443 跳转死循环
- * - 转发 /api 到生产入口（默认 https://127.0.0.1，自签名仅回环使用），透传 Secure Cookie 并强制 X-Forwarded-Proto: https
- * - 其余请求服务 dist/ 前端构建产物（SPA fallback）
- */
+/** 公网隧道本地桥接器（纯 HTTP 监听回环，供 cloudflared / localhost.run / ngrok 等 HTTPS 隧道回源）。 */
 import { createServer as createHttpServer, request as httpRequest } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 import { existsSync, readFileSync, statSync } from 'node:fs'

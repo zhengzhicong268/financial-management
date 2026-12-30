@@ -1,10 +1,4 @@
-/**
- * 明晰财务本地备份/恢复共享库（仅 Node 内置模块 + Docker 内 pg_dump/pg_restore + Windows 自带 tar）。
- * 安全约束：
- * - 数据库名、容器名、用户名只允许安全标识符，防止 shell/SQL 注入；备份与 manifest 绝不写入数据库密码。
- * - 归档内 manifest 记录 database.dump 与每个附件文件的 SHA-256；恢复前先逐项校验哈希。
- * - 正式覆盖数据库前自动为已有数据的当前库生成 pre-restore 兜底备份；附件仅合并不删除。
- */
+/** 明晰财务本地备份/恢复共享库（仅 Node 内置模块 + Docker 内 pg_dump/pg_restore + Windows 自带 tar）。 */
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'

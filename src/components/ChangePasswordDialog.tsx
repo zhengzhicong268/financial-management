@@ -13,7 +13,6 @@ interface Props {
   onOpenChange: (open: boolean) => void
 }
 
-/** 全员可用的自助修改密码弹窗：校验当前密码，新密码最少 6 位且含大小写字母；成功后保留当前设备会话、注销其他设备会话。 */
 export default function ChangePasswordDialog({ open, onOpenChange }: Props) {
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')

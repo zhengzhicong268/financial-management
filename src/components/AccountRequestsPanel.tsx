@@ -16,7 +16,6 @@ function formatTime(value: string) {
   return new Intl.DateTimeFormat('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(value))
 }
 
-/** 人事（及 admin）处理登录页提交的注册申请：批准开通账号或驳回申请。 */
 export default function AccountRequestsPanel({ manageableRoles, onAccountsChanged }: Props) {
   const [items, setItems] = useState<AccountRequestItem[]>([])
   const [loaded, setLoaded] = useState(false)

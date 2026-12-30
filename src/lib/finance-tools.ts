@@ -43,7 +43,6 @@ function integerToChinese(value: number): string {
   return result
 }
 
-/** 人民币金额转中文大写（精确到分），例如 1234.56 → 壹仟贰佰叁拾肆元伍角陆分 */
 export function amountToChinese(input: number | string): string {
   const num = typeof input === 'number' ? input : Number(String(input).replace(/[,¥￥\s]/g, ''))
   if (!Number.isFinite(num)) return ''

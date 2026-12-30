@@ -1,7 +1,4 @@
-/**
- * 将 S3 兼容对象存储（MinIO / 阿里云 OSS / 腾讯云 COS）桶中的附件全量导出到本地目录并生成 SHA-256 清单。
- * 用法：在 server/.env 或当前环境配置 STORAGE_DRIVER=s3 与 S3_* 后执行 `npm run backup:s3`。
- */
+/** 将 S3 兼容对象存储（MinIO / 阿里云 OSS / 腾讯云 COS）桶中的附件全量导出到本地目录并生成 SHA-256 清单。 */
 import { createHash } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
