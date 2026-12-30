@@ -270,6 +270,27 @@ Vite 开发端口为 **5173**，已配置 `/api` 代理到 `http://127.0.0.1:300
 - 图片 OCR 首次使用通常需联网下载 Tesseract.js 语言模型；OCR 结果不等于税务验真，保存前需人工核对。
 
 
+## 一台电脑当服务器与开源部署归属说明
+
+### 把一台电脑固定作为团队服务器启动（一键脚本）
+
+直接双击根目录 **`start-mingxi-server.bat`**（或运行 `powershell -ExecutionPolicy Bypass -File scripts/start-mingxi-server.ps1`）即可：
+1. 自动检查并尝试拉起 Docker Desktop（未安装会提示先装 Docker Desktop 和 Node.js 22）；
+2. 自动生成强随机密码的 `.env.production`（若不存在）和包含本机 IPv4 SAN 的自签名 HTTPS 证书（`certs/`）；
+3. 构建并启动 Docker 生产栈（PostgreSQL + API + Nginx HTTPS，默认 80/443 端口，数据库 5432 不对公网开放），容器策略为 `restart: unless-stopped`；
+4. 终端直接打印本机与局域网各设备的 HTTPS 访问地址。
+
+把电脑设置成「开机自动登录 + Docker Desktop 设置勾选 Start Docker Desktop when you sign in + Windows 电源设置永不睡眠」，这台电脑就是一台稳定的 7×24 团队服务器。想让局域网外的手机（4G/5G）也能访问，有两种方式：
+- **正式推荐**：把同一套 `docker-compose.prod.yml` 部署到带公网 IP 的云服务器，域名 A 记录指向该云服务器 IP，`certs/` 换成该域名的正规 CA 证书。
+- **没有公网 IP 的自建电脑**：本机保留生产栈运行，再挂公网隧道（`npm run start:tunnel-bridge` + Cloudflare 命名隧道 / Serveo / Pinggy）指向本地桥接端口。
+
+### 开源后：局域网和公网是怎么分配的？别人用谁的域名？
+
+- **代码里不含任何部署者的域名、账号 token、密码或证书私钥**：`certs/`、`.env.production`、`server/.env`、`tools/` 全部在 `.gitignore` 中。域名生成脚本默认只写 `localhost`，证书是在每台部署机器本地现生成的。别人 clone 仓库后看不到、也用不了你的 `mingxi` 域名绑定。
+- **局域网完全由各自电脑决定**：谁启动服务，别人就访问谁的电脑局域网 IP。你在你电脑上启动，地址是 `https://你的电脑IP/`；同事在自己电脑启动，地址是 `https://同事电脑IP/`。两套服务连各自的 PostgreSQL 数据库，**数据互不相通**，不是共享同一个公网总线。
+- **公网域名归各自部署者自己所有**：域名是注册商/云厂商（或 Cloudflare/Serveo/ngrok 等隧道账号）分配给具体账号的，先到先得、账号绑定。你用你的 Serveo 账号绑定的 `mingxi` 前缀只指向**你的账号和你的隧道连接**；别人如果也想要 `mingxi` 开头的公网地址，要么抢注另一个还没被占用的子域名，要么绑定他自己的域名（如 `mingxi.他自己的域名`）。别人访问你的公网域名时，流量只会回到你这台服务器（连你的数据库），不会串到别人的服务器。
+- **公网安全提醒**：公开到公网的实例请改掉默认测试密码，并把 `.env.production` 里的 `ALLOW_COMPANY_CREATION` 设为 `false`（仅邀请码+人事审核开号），不需要公网时停止隧道进程即可立即关闭公网入口，局域网内网使用不受影响。
+
 ## HTTPS 与对象存储部署
 
 系统现在提供两条互补的远程访问路径，以及可平滑切换的 S3 对象存储附件后端。**默认配置保持本机现状**（`STORAGE_DRIVER=local` 本地磁盘 + `http://localhost:5173` 开发模式），不配置任何新变量也能照常运行。
