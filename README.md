@@ -431,7 +431,7 @@ npm run start:minio    # 启动本机 MinIO：API http://127.0.0.1:9000，控制
 
 直接看 **[《手动自测指南》](./MANUAL_TEST_GUIDE.md)**：包含一键启停、5 个本地账号密码、初始五张统计卡片的精确金额、8 组按步骤点击的验收场景（含手机局域网访问），以及缺陷反馈模板。
 
-历史文档 [`TEST_CHECKLIST.md`](./TEST_CHECKLIST.md) 与 [`ACCEPTANCE_REPORT.md`](./ACCEPTANCE_REPORT.md) 对应旧版浏览器 localStorage / `123456` 原型，仅作归档参考；对应的 `scripts/verify.mjs`、`verify-auth.mjs`、`verify-accounts.mjs`、`acceptance-extended.mjs` 已停用保护。
+历史归档文档 [`TEST_CHECKLIST.md`](./TEST_CHECKLIST.md) 与 [`ACCEPTANCE_REPORT.md`](./ACCEPTANCE_REPORT.md) 记录了早期浏览器原型的验收情况，仅作历史参考，不适用于当前 PostgreSQL 后端版本；当前验收请以《手动自测指南》与 `npm run test:e2e` 为准。
 
 ### 2. 自动化测试
 

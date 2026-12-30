@@ -244,7 +244,7 @@ npm run test:db
 npm run test:backup # 备份与恢复专项自测（仅临时库）
 ```
 
-旧的 `scripts/verify.mjs`、`verify-auth.mjs`、`verify-accounts.mjs`、`acceptance-extended.mjs` 和 `TEST_CHECKLIST.md` 中的 `123456`/localStorage 步骤仅对应历史原型，已停用并加了明确提示。
+本指南适用于当前连接 PostgreSQL 后端的版本；早期浏览器 localStorage 原型（`123456` 演示密码）的测试方式已不再适用，自动化回归统一使用 `npm run test:e2e`。
 
 ---
 
