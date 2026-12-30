@@ -231,10 +231,38 @@ export function parseInvoiceText(text: string): Partial<InvoiceDraft> {
   }
 }
 
+let cachedPdfWorkerSrc: string | null = null
+
+/**
+ * 默认使用构建产物内的本地 pdf.worker（局域网/离线部署零外部依赖）。
+ * 当配置了构建环境变量 VITE_PDF_WORKER_CDN（例如低带宽公网免费隧道，单响应限速截断无法传完 1.27MB Worker）时，
+ * 浏览器直接从 CDN 拉取 Worker 代码并转为同源 Blob URL 加载，避开跨域模块 Worker 限制与隧道大文件限速；失败自动回退本地 Worker。
+ */
+async function resolvePdfWorkerSrc(): Promise<string> {
+  const localWorkerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString()
+  const cdnUrl = String(import.meta.env.VITE_PDF_WORKER_CDN || '').trim()
+  if (!cdnUrl) return localWorkerSrc
+  if (cachedPdfWorkerSrc) return cachedPdfWorkerSrc
+  try {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 15000)
+    const res = await fetch(cdnUrl, { signal: controller.signal, mode: 'cors' })
+    clearTimeout(timer)
+    if (!res.ok) throw new Error(`CDN HTTP ${res.status}`)
+    const code = await res.text()
+    if (!code.includes('pdfjs')) throw new Error('CDN 返回内容非 pdf.worker')
+    const blobUrl = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }))
+    cachedPdfWorkerSrc = blobUrl
+    return blobUrl
+  } catch {
+    return localWorkerSrc
+  }
+}
+
 async function extractPdf(file: File, onProgress: OcrProgress): Promise<{ text: string; scannedPage?: HTMLCanvasElement }> {
   onProgress('正在读取 PDF 文字层', 12)
   const pdfjs = await import('pdfjs-dist')
-  pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString()
+  pdfjs.GlobalWorkerOptions.workerSrc = await resolvePdfWorkerSrc()
 
   const origin = typeof window !== 'undefined' ? window.location.origin : ''
   const document = await pdfjs.getDocument({

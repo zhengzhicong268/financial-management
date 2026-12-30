@@ -361,6 +361,17 @@ Vite 开发端口为 **5173**，已配置 `/api` 代理到 `http://127.0.0.1:300
    ```
    随后用 `admin` 登录后台，人事/BOSS 再按公司制度创建员工与财务账号，或用邀请码走人事审核流程。
 
+### 低带宽公网隧道下 PDF 解析加速（可选）
+
+PDF 文字层解析默认从本地构建产物加载 `pdf.worker`（约 1.27MB，局域网或正常公网宽带下最优，完全离线可用）。如果部署者使用了**免费限速且单请求大文件会被截断的公网隧道**（实测部分海外免费隧道限速约 73KB/s 并在 ~14 秒截断响应），构建前端时加环境变量即可让浏览器从国内高速 CDN 拉取同版本 Worker 并转为同源 Blob URL（失败自动回退本地文件）：
+
+```bash
+# 版本号需与 package-lock 中 pdfjs-dist 版本一致
+VITE_PDF_WORKER_CDN=https://registry.npmmirror.com/pdfjs-dist/6.5.438/files/build/pdf.worker.min.mjs npm run build
+```
+
+默认不传该变量时行为完全不变。
+
 ### S3 / MinIO / OSS / COS 对象存储附件
 
 后端附件模块通过统一的 `StorageDriver` 抽象（`server/src/modules/attachments/storage.ts`）支持两套驱动：
