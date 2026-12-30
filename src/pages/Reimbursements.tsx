@@ -46,18 +46,34 @@ export default function Reimbursements() {
   }
 
   const isApprover = Boolean(user && ['finance', 'boss'].includes(user.role))
+  const isMultiLevel = (item: Reimbursement) => item.approvalStepsRequired === 2
+  const stageBadge = (item: Reimbursement) => {
+    if (item.status !== '审批中' || !isMultiLevel(item)) return null
+    return item.approvalLevel === 2
+      ? <span className="shrink-0 rounded-full bg-violet-50 px-2.5 py-1 text-xs font-medium text-violet-700">待 BOSS 终审</span>
+      : <span className="shrink-0 rounded-full bg-sky-50 px-2.5 py-1 text-xs font-medium text-sky-700">财务初审中</span>
+  }
+  const canHandleCurrentStage = (item: Reimbursement) => {
+    if (!user || item.status !== '审批中' || !isApprover) return false
+    if (!isMultiLevel(item)) return true
+    return item.approvalLevel === 2 ? user.role === 'boss' : user.role === 'finance'
+  }
   const canAdvance = (item: Reimbursement) => {
     if (!user) return false
     const isOwner = item.applicantUserId ? item.applicantUserId === user.id : item.claimant === user.name
     if (['待提交', '已驳回'].includes(item.status)) return isApprover || isOwner
-    if (item.status === '审批中') return isApprover
+    if (item.status === '审批中') return canHandleCurrentStage(item)
     if (item.status === '待打款') return user.role === 'finance'
     return false
   }
 
-  const canReject = (item: Reimbursement) => item.status === '审批中' && isApprover
+  const canReject = (item: Reimbursement) => canHandleCurrentStage(item)
   const canDelete = (item: Reimbursement) => ['待提交', '已驳回'].includes(item.status) && Boolean(user && (isApprover || (item.applicantUserId ? item.applicantUserId === user.id : item.claimant === user.name)))
-  const actionFor = (item: Reimbursement) => canAdvance(item) ? statusAction(item.status) : undefined
+  const actionFor = (item: Reimbursement) => {
+    if (!canAdvance(item)) return undefined
+    if (item.status === '审批中' && isMultiLevel(item)) return item.approvalLevel === 2 ? '终审通过' : '初审通过'
+    return statusAction(item.status)
+  }
 
   const advance = (item: Reimbursement) => {
     if (!canAdvance(item)) return toast.error('当前身份没有执行此操作的权限')
@@ -71,8 +87,8 @@ export default function Reimbursements() {
     void (async () => {
       try {
         await advanceReimbursement(item.id)
-        const next = statusAction(item.status)
-        toast.success(next === '通过审批' ? '审批已通过，等待财务线下打款' : item.status === '已驳回' ? '已重新整理为待提交' : '报销单已提交审批')
+        const next = actionFor(item)
+        toast.success(next === '初审通过' ? '财务初审已通过，已转交 BOSS 终审' : next === '终审通过' ? 'BOSS 终审已通过，等待财务线下打款' : next === '通过审批' ? '审批已通过，等待财务线下打款' : item.status === '已驳回' ? '已重新整理为待提交' : '报销单已提交审批')
         setSelected(null)
       } catch (err) {
         toast.error(err instanceof Error ? err.message : '操作失败')
@@ -126,7 +142,7 @@ export default function Reimbursements() {
     )}
     <ReimbursementBatchBar selected={selectedItems} onClear={() => setSelectedIds([])} />
     <section className="overflow-hidden rounded-2xl border border-border bg-[#fcfdfc]">
-      {filtered.length === 0 ? <EmptyState title="没有匹配的报销单" description="调整状态或搜索条件，或者将未报销费用合并成新报销单。" action={isAdmin ? undefined : '新建报销单'} onAction={() => setCreateOpen(true)} /> : <div className="divide-y divide-border">{filtered.map((item) => <div key={item.id} className="p-4 transition-colors hover:bg-[#f8faf8] md:px-6 md:py-5"><div className="flex flex-col gap-4 md:flex-row md:items-center"><div className="flex min-w-0 flex-1 items-center gap-2"><input type="checkbox" aria-label={`选择报销单 ${item.title}`} checked={selectedIds.includes(item.id)} onChange={() => toggleSelect(item.id)} className="size-4 shrink-0 cursor-pointer accent-[#176344]" /><button type="button" onClick={() => setSelected(item)} className="flex min-h-14 min-w-0 flex-1 cursor-pointer items-center gap-3 rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#edf3ef] text-primary"><FileText className="size-5" /></span><span className="min-w-0"><span className="block truncate text-sm font-semibold text-ink">{item.title}</span><span className="mt-1 block text-xs text-muted-foreground">{item.claimant} · {item.submitDate} · {item.expenseIds.length} 笔费用 / {item.invoiceIds.length} 张发票</span></span></button></div><div className="flex items-center justify-between gap-3 md:justify-end"><StatusPill status={item.status} /><span className="min-w-24 text-right font-mono text-base font-semibold text-ink">{money(reimbursementAmount(item, expenses))}</span>{actionFor(item) ? <Button type="button" variant="outline" onClick={() => advance(item)} className="h-11">{actionFor(item)}<ArrowRight /></Button> : <Button type="button" variant="ghost" onClick={() => setSelected(item)} className="h-11">查看详情</Button>}</div></div></div>)}</div>}
+      {filtered.length === 0 ? <EmptyState title="没有匹配的报销单" description="调整状态或搜索条件，或者将未报销费用合并成新报销单。" action={isAdmin ? undefined : '新建报销单'} onAction={() => setCreateOpen(true)} /> : <div className="divide-y divide-border">{filtered.map((item) => <div key={item.id} className="p-4 transition-colors hover:bg-[#f8faf8] md:px-6 md:py-5"><div className="flex flex-col gap-4 md:flex-row md:items-center"><div className="flex min-w-0 flex-1 items-center gap-2"><input type="checkbox" aria-label={`选择报销单 ${item.title}`} checked={selectedIds.includes(item.id)} onChange={() => toggleSelect(item.id)} className="size-4 shrink-0 cursor-pointer accent-[#176344]" /><button type="button" onClick={() => setSelected(item)} className="flex min-h-14 min-w-0 flex-1 cursor-pointer items-center gap-3 rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#edf3ef] text-primary"><FileText className="size-5" /></span><span className="min-w-0"><span className="block truncate text-sm font-semibold text-ink">{item.title}</span><span className="mt-1 block text-xs text-muted-foreground">{item.claimant} · {item.submitDate} · {item.expenseIds.length} 笔费用 / {item.invoiceIds.length} 张发票</span></span></button></div><div className="flex items-center justify-between gap-3 md:justify-end"><div className="flex flex-wrap items-center justify-end gap-1.5"><StatusPill status={item.status} />{stageBadge(item)}</div><span className="min-w-24 text-right font-mono text-base font-semibold text-ink">{money(reimbursementAmount(item, expenses))}</span>{actionFor(item) ? <Button type="button" variant="outline" onClick={() => advance(item)} className="h-11">{actionFor(item)}<ArrowRight /></Button> : <Button type="button" variant="ghost" onClick={() => setSelected(item)} className="h-11">查看详情</Button>}</div></div></div>)}</div>}
     </section>
 
     <ReimbursementDialog open={createOpen} onOpenChange={setCreateOpen} />
@@ -134,7 +150,7 @@ export default function Reimbursements() {
     <Dialog open={Boolean(selected)} onOpenChange={(open) => !open && setSelected(null)}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
         {selected && <><DialogHeader><DialogTitle className="pr-8 font-display text-xl">{selected.title}</DialogTitle><DialogDescription>报销单号 {selected.code || selected.id}</DialogDescription></DialogHeader>
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#f3f7f4] p-4"><div><div className="text-xs text-muted-foreground">报销金额</div><div className="mt-1 font-mono text-2xl font-semibold text-primary">{money(reimbursementAmount(selected, expenses))}</div></div><StatusPill status={selected.status} /></div>
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#f3f7f4] p-4"><div><div className="text-xs text-muted-foreground">报销金额</div><div className="mt-1 font-mono text-2xl font-semibold text-primary">{money(reimbursementAmount(selected, expenses))}</div></div><div className="flex flex-wrap items-center gap-1.5"><StatusPill status={selected.status} />{stageBadge(selected)}</div></div>
           <div className="grid grid-cols-2 gap-4 text-sm"><div><div className="text-xs text-muted-foreground">报销人</div><div className="mt-1.5 text-ink">{selected.claimant}</div></div><div><div className="text-xs text-muted-foreground">申请日期</div><div className="mt-1.5 text-ink">{selected.submitDate}</div></div></div>
           <div><h3 className="text-sm font-semibold text-ink">费用与发票明细（审批无需切换页面）</h3><div className="mt-2 space-y-3">{selected.expenseIds.map((id) => {
             const expense = expenses.find((item) => item.id === id)
@@ -152,6 +168,13 @@ export default function Reimbursements() {
               </div> : <p className="mt-2 text-xs text-muted-foreground">该笔费用未关联发票（无票支出）</p>}
             </div>
           })}{selected.expenseIds.length === 0 && <p className="rounded-lg bg-[#f5f7f6] p-3 text-xs text-muted-foreground">当前报销单下没有关联费用明细。</p>}</div></div>
+          {isMultiLevel(selected) && <div className="rounded-xl border border-border bg-white p-4 text-xs leading-6 text-muted-foreground" data-testid="approval-chain-info">
+            <div className="text-sm font-semibold text-ink">多级审批链（提交时确定）</div>
+            <div className="mt-1">第 1 步 财务初审：{selected.level1ApproverName ? `已由 ${selected.level1ApproverName} 通过` : selected.approvalLevel === 1 && selected.status === '审批中' ? '待财务处理' : '待进行'}</div>
+            <div>第 2 步 BOSS 终审：{selected.status === '待打款' || selected.status === '已报销' ? '已通过' : selected.approvalLevel === 2 && selected.status === '审批中' ? '待 BOSS 处理' : '未开始'}</div>
+            <div>第 3 步 财务线下打款：{selected.status === '已报销' ? '已登记' : '须由财务角色操作'}</div>
+          </div>}
+          {selected.status === '审批中' && isMultiLevel(selected) && isApprover && !canHandleCurrentStage(selected) && <p className="rounded-lg bg-[#f5f7f6] px-4 py-3 text-sm text-muted-foreground">当前环节须由{selected.approvalLevel === 2 ? ' BOSS 完成终审' : '财务完成初审'}，请由对应角色账号登录处理。</p>}
           {selected.note && <div className="rounded-lg bg-[#f5f7f6] p-3 text-sm leading-6 text-muted-foreground">{selected.note}</div>}
           {selected.payment && <div className="rounded-xl border border-[#c9dfd0] bg-[#f1f7f3] p-4"><div className="flex items-center gap-2 text-sm font-semibold text-primary"><ShieldCheck className="size-4" />线下打款登记</div><div className="mt-3 grid gap-3 text-sm sm:grid-cols-2"><div><div className="text-xs text-muted-foreground">实际转账日期</div><div className="mt-1 text-ink">{selected.payment.paymentDate}</div></div><div><div className="text-xs text-muted-foreground">付款方式</div><div className="mt-1 text-ink">{selected.payment.paymentMethod}</div></div><div><div className="text-xs text-muted-foreground">银行流水号</div><div className="mt-1 break-all font-mono text-xs text-ink">{selected.payment.transactionReference || '未填写'}</div></div><div><div className="text-xs text-muted-foreground">登记人</div><div className="mt-1 text-ink">{selected.payment.confirmedBy}</div></div></div></div>}
           <div><h3 className="text-sm font-semibold text-ink">处理记录</h3><ol className="mt-3 space-y-0">{selected.history.map((history, index) => <li key={`${history.status}-${index}`} className="relative flex gap-3 pb-5 last:pb-0"><span className={`mt-1 flex size-5 shrink-0 items-center justify-center rounded-full ${history.status === '已驳回' ? 'bg-rose-100 text-rose-700' : 'bg-[#e2efe6] text-primary'}`}>{history.status === '已驳回' ? <XCircle className="size-3.5" /> : <CheckCircle2 className="size-3.5" />}</span><div className="min-w-0 flex-1 border-b border-border pb-4 text-sm last:border-0"><div className="flex flex-wrap justify-between gap-2"><span className="font-medium text-ink">{history.note}</span><span className="text-xs text-muted-foreground">{history.date}</span></div><div className="mt-1 text-xs text-muted-foreground">{history.status}</div></div></li>)}</ol></div>

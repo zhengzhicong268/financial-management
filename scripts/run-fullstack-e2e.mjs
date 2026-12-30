@@ -9,10 +9,12 @@ const root = process.cwd()
 const serverDir = path.join(root, 'server')
 const suffix = Math.random().toString(36).slice(2, 8).toLowerCase().replace(/[^a-z0-9]/g, 'x')
 const dbName = `mingxi_e2e_${suffix}xyz`.replace(/[^a-z0-9_]/g, '')
-const databaseUrl = `postgresql://mingxi:dev-only-password@127.0.0.1:5432/${dbName}?schema=public`
+const dbBaseUrl = (process.env.E2E_DB_BASE_URL || 'postgresql://mingxi:dev-only-password@127.0.0.1:5432').replace(/\/+$/, '')
+const databaseUrl = `${dbBaseUrl}/${dbName}?schema=public`
 const bootstrapToken = `e2e-token-${randomBytes(24).toString('hex')}`
 const dockerBin = 'E:\\Docker\\Docker\\resources\\bin\\docker.exe'
 const docker = existsSync(dockerBin) ? dockerBin : 'docker'
+const pgContainer = process.env.E2E_PG_CONTAINER || 'mingxi-postgres-dev'
 const children = []
 const attachmentStorageDir = path.join(root, 'verification', `tmp-attachments-${suffix}`)
 
@@ -49,7 +51,7 @@ let apiChild = null
 let webChild = null
 try {
   console.log(`== 创建一次性测试数据库 ${dbName} ==`)
-  runCmd(docker, ['exec', 'mingxi-postgres-dev', 'createdb', '-U', 'mingxi', dbName])
+  runCmd(docker, ['exec', pgContainer, 'createdb', '-U', 'mingxi', dbName])
 
   const serverEnv = { ...process.env, DATABASE_URL: databaseUrl }
   console.log('== 执行前端工具纯算法单元测试 ==')
@@ -57,6 +59,9 @@ try {
   runNode(['./server/node_modules/tsx/dist/cli.mjs', '--test', 'scripts/test-image-compress.ts'], { cwd: root, env: process.env })
   runNode(['./server/node_modules/tsx/dist/cli.mjs', '--test', 'scripts/test-ofd-and-bank.ts'], { cwd: root, env: process.env })
   runNode(['./server/node_modules/tsx/dist/cli.mjs', '--test', 'scripts/test-vouchers.ts'], { cwd: root, env: process.env })
+
+  console.log('== 编译最新后端代码 ==')
+  runNode(['node_modules/typescript/bin/tsc', '-p', 'tsconfig.build.json'], { cwd: serverDir, env: serverEnv })
 
   console.log('== 执行 Prisma 迁移 ==')
   runNode(['node_modules/prisma/build/index.js', 'migrate', 'deploy'], { cwd: serverDir, env: serverEnv })
@@ -86,7 +91,7 @@ try {
     }
   }
   await new Promise((r) => setTimeout(r, 1500))
-  spawnSync(docker, ['exec', 'mingxi-postgres-dev', 'psql', '-U', 'mingxi', '-d', 'postgres', '-c', `DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE)`], { stdio: 'ignore' })
+  spawnSync(docker, ['exec', pgContainer, 'psql', '-U', 'mingxi', '-d', 'postgres', '-c', `DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE)`], { stdio: 'ignore' })
   rmSync(attachmentStorageDir, { recursive: true, force: true, maxRetries: 6, retryDelay: 300 })
   rmSync(path.join(root, 'verification', `tmp-backup-out-${suffix}`), { recursive: true, force: true })
   rmSync(path.join(root, 'verification', `tmp-auto-backup-${suffix}.json`), { force: true })

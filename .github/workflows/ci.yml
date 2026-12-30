@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+
+jobs:
+  lint-unit-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: 安装前端依赖
+        run: npm ci
+      - name: 安装后端依赖并生成 Prisma Client
+        run: cd server && npm ci && npx prisma generate
+      - name: 开源前敏感信息检查
+        run: npm run check:opensource
+      - name: 前端代码规范检查
+        run: npm run lint
+      - name: 前端生产构建
+        run: npm run build
+      - name: 后端构建与单元测试
+        run: npm --prefix server run build && npm --prefix server test
+
+  fullstack-e2e:
+    runs-on: ubuntu-latest
+    env:
+      E2E_PG_CONTAINER: mingxi-e2e-postgres
+      E2E_DB_BASE_URL: postgresql://mingxi:dev-only-password@127.0.0.1:5432
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: 安装依赖
+        run: npm ci && npm --prefix server ci
+      - name: 启动临时 PostgreSQL 16 容器
+        run: |
+          docker run -d --name mingxi-e2e-postgres \
+            -e POSTGRES_USER=mingxi \
+            -e POSTGRES_PASSWORD=dev-only-password \
+            -e POSTGRES_DB=mingxi \
+            -p 5432:5432 postgres:16
+          timeout 60 bash -c 'until docker exec mingxi-e2e-postgres pg_isready -U mingxi -d mingxi; do sleep 1; done'
+      - name: 安装 Playwright Chromium
+        run: npx playwright install --with-deps chromium
+      - name: 生成 Prisma Client 并运行全栈 E2E（一次性临时库，跑完自动清理）
+        run: |
+          (cd server && npx prisma generate)
+          npm run test:e2e

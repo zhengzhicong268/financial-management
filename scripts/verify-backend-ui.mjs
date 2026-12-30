@@ -1029,6 +1029,66 @@ try {
   assert(await adm.page.getByRole('link', { name: '记账凭证', exact: true }).count() === 0, 'admin 侧边栏出现了记账凭证入口')
   pass('记账凭证页按月预览借贷平衡分录、保存科目映射并下载含两个工作表的纯数据凭证 Excel')
 
+
+  await fin.page.getByRole('link', { name: '设置与规划' }).click()
+  await fin.page.getByRole('heading', { level: 1, name: '设置与规划' }).waitFor()
+  const ruleCard = fin.page.getByTestId('approval-rule-card')
+  await ruleCard.waitFor()
+  const mlSwitch = ruleCard.getByRole('switch', { name: '启用金额分级审批', exact: true })
+  if ((await mlSwitch.getAttribute('aria-checked')) !== 'true') await mlSwitch.click()
+  await ruleCard.getByLabel('加签 BOSS 终审金额阈值').fill('300')
+  await ruleCard.getByRole('button', { name: '保存审批规则' }).click()
+  await fin.page.getByText('报销审批规则已保存，对后续提交和重新提交的单据生效').waitFor({ timeout: 15000 })
+
+  await emp.page.goto(`${baseURL}/settings`, { waitUntil: 'networkidle' })
+  assert((await emp.page.getByTestId('approval-rule-card').count()) === 0, '普通员工界面不应显示多级审批规则卡片')
+  await adm.page.goto(`${baseURL}/settings`, { waitUntil: 'networkidle' })
+  assert((await adm.page.getByTestId('approval-rule-card').count()) === 0, 'admin 界面不应显示多级审批规则卡片')
+  pass('设置页多级审批规则卡片可保存开启，员工与 admin 无此配置入口')
+
+  const mlSeller = `E2E多级审批供应商${Math.floor(1000 + Math.random() * 8999)}`
+  const mlTitle = `E2E多级报销${Math.floor(100000 + Math.random() * 899999)}`
+  const mlInvNo = `${String(Math.floor(10000000 + Math.random() * 89999999))}`
+  await fin.page.getByRole('link', { name: '发票管理' }).click()
+  await fin.page.getByRole('button', { name: '上传发票' }).click()
+  await fin.page.getByRole('button', { name: '手动录入' }).click()
+  await fin.page.getByLabel('发票号码').fill(mlInvNo)
+  await fin.page.getByLabel('开票日期').fill('2026-12-30')
+  await fin.page.getByLabel('销售方名称').fill(mlSeller)
+  await fin.page.getByLabel('销售方税号').fill('91310115MA7F2P8N44')
+  await fin.page.getByLabel('价税合计').fill('888')
+  await fin.page.getByLabel('税额').fill('50.26')
+  await fin.page.getByRole('button', { name: '确认并保存' }).click()
+  const mlInvRow = fin.page.locator('tr', { hasText: mlSeller })
+  await mlInvRow.waitFor({ timeout: 15000 })
+  await mlInvRow.getByRole('button', { name: '发起报销' }).click()
+  await fin.page.getByLabel('报销单名称').fill(mlTitle)
+  await fin.page.getByRole('dialog').getByRole('button', { name: '创建报销单' }).click()
+  await mlInvRow.getByText('报销中', { exact: true }).waitFor({ timeout: 15000 })
+
+  await fin.page.getByRole('link', { name: '报销管理' }).click()
+  const mlFinCard = () => fin.page.locator('div.p-4', { has: fin.page.getByText(mlTitle, { exact: true }) }).first()
+  await mlFinCard().getByRole('button', { name: /提交审批/ }).click()
+  await mlFinCard().getByText('财务初审中', { exact: true }).waitFor({ timeout: 15000 })
+  await mlFinCard().getByRole('button', { name: /初审通过/ }).click()
+  await fin.page.getByText('财务初审已通过，已转交 BOSS 终审').waitFor({ timeout: 15000 })
+  await mlFinCard().getByText('待 BOSS 终审', { exact: true }).waitFor()
+
+  await boss.page.reload({ waitUntil: 'networkidle' })
+  await boss.page.getByRole('link', { name: '报销管理' }).click()
+  const mlBossCard = boss.page.locator('div.p-4', { has: boss.page.getByText(mlTitle, { exact: true }) }).first()
+  await mlBossCard.getByText('待 BOSS 终审', { exact: true }).waitFor({ timeout: 15000 })
+  await mlBossCard.getByRole('button', { name: /终审通过/ }).click()
+  await boss.page.getByText('BOSS 终审已通过，等待财务线下打款').waitFor({ timeout: 15000 })
+  await mlBossCard.getByText('待打款', { exact: true }).waitFor()
+
+  await fin.page.getByRole('link', { name: '设置与规划' }).click()
+  await ruleCard.waitFor()
+  if ((await mlSwitch.getAttribute('aria-checked')) === 'true') await mlSwitch.click()
+  await ruleCard.getByRole('button', { name: '保存审批规则' }).click()
+  await fin.page.getByText('报销审批规则已保存，对后续提交和重新提交的单据生效').first().waitFor({ timeout: 15000 })
+  pass('超额报销在 UI 上完成「财务初审中 → 待 BOSS 终审 → 待打款」两级流转并恢复默认规则')
+
   const allErrors = [...fin.errors, ...emp.errors, ...boss.errors, ...adm.errors, ...pwdUser.errors, ...hr.errors]
   assert(allErrors.length === 0, `浏览器运行期异常：${allErrors.join(' | ')}`)
   console.log(`BACKEND_UI_E2E_PASS checks=${checks.length}`)

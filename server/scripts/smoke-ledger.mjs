@@ -783,4 +783,65 @@ assert((await finance.call('GET', '/vouchers/preview?month=2099-01')).json.summa
 assert((await smEmp1.call('GET', '/vouchers/preview?month=2027-06')).status === 403, '普通员工可读取记账凭证')
 assert((await admin.call('GET', '/vouchers/preview?month=2027-06')).status === 403 && (await admin.call('GET', '/vouchers/export?month=2027-06')).status === 403, 'admin 不应导出或查看记账凭证')
 
+
+// 多级审批与职责分离测试（测试结束恢复关闭规则，避免影响浏览器 E2E）
+const arDefault = await finance.call('GET', '/approval-rules')
+assert(arDefault.status === 200 && arDefault.json.enabled === false && arDefault.json.thresholdAmount === 500, `默认审批规则读取异常：${arDefault.text}`)
+assert((await smEmp1.call('GET', '/approval-rules')).status === 403, '员工不应读取审批规则配置')
+assert((await admin.call('GET', '/approval-rules')).status === 403, 'admin 不应读取审批规则配置')
+assert((await finance.call('PUT', '/approval-rules', { enabled: true, thresholdAmount: -1, forbidSelfApproval: false })).status === 400, '负数审批阈值未被拒绝')
+
+const arEnable = await finance.call('PUT', '/approval-rules', { enabled: true, thresholdAmount: 500, forbidSelfApproval: false })
+assert((arEnable.status === 200 || arEnable.status === 201) && arEnable.json.enabled === true && arEnable.json.thresholdAmount === 500, `开启多级审批规则失败：${arEnable.text}`)
+
+async function makeReimbForSmoke(ownerClient, amount, title) {
+  const expRes = await ownerClient.call('POST', '/expenses', { date: '2026-12-30', title: `${title}-费用`, amount, category: '差旅交通', paymentMethod: '员工垫付', vendor: '多级审批测试供应商' })
+  assert(expRes.status === 201, `创建多级审批测试费用失败：${expRes.text}`)
+  const rRes = await ownerClient.call('POST', '/reimbursements', { title, expenseIds: [expRes.json.id], note: '' })
+  assert(rRes.status === 201, `创建多级审批报销单失败：${rRes.text}`)
+  return rRes.json
+}
+
+const rLow = await makeReimbForSmoke(smEmp1, 300, `低额单级报销-${suffix}`)
+const subLow = await smEmp1.call('POST', `/reimbursements/${rLow.id}/advance`)
+assert(subLow.json.approvalStepsRequired === 1 && subLow.json.status === '审批中', `低于阈值应按单级审批：${subLow.text}`)
+assert((await boss.call('POST', `/reimbursements/${rLow.id}/advance`)).json.status === '待打款', '低于阈值单据 BOSS 应可直接审批通过')
+
+const rEq = await makeReimbForSmoke(smEmp1, 500, `临界金额报销-${suffix}`)
+assert((await smEmp1.call('POST', `/reimbursements/${rEq.id}/advance`)).json.approvalStepsRequired === 1, '恰好等于阈值应按单级审批')
+
+const rHigh = await makeReimbForSmoke(smEmp1, 800, `高额多级报销-${suffix}`)
+const subHigh = await smEmp1.call('POST', `/reimbursements/${rHigh.id}/advance`)
+assert(subHigh.json.approvalStepsRequired === 2 && subHigh.json.approvalLevel === 1, `超过阈值应进入两级审批：${subHigh.text}`)
+const bossEarly = await boss.call('POST', `/reimbursements/${rHigh.id}/advance`)
+assert(bossEarly.status === 403 && bossEarly.json.error?.code === 'APPROVAL_STAGE_ROLE_DENIED', `BOSS 越级直接初审应 403：${bossEarly.text}`)
+assert((await boss.call('POST', `/reimbursements/${rHigh.id}/reject`, { reason: '越级驳回测试' })).status === 403, 'BOSS 不应跳过财务初审直接驳回一级单据')
+
+const l1Approve = await finance.call('POST', `/reimbursements/${rHigh.id}/advance`)
+assert(l1Approve.status === 201 || l1Approve.status === 200, `财务初审请求失败：${l1Approve.text}`)
+assert(l1Approve.json.status === '审批中' && l1Approve.json.approvalLevel === 2 && l1Approve.json.level1ApproverName === '冒烟财务', `初审后应保持审批中并进入第 2 级：${l1Approve.text}`)
+const finL2 = await finance.call('POST', `/reimbursements/${rHigh.id}/advance`)
+assert(finL2.status === 403 && finL2.json.error?.code === 'APPROVAL_STAGE_ROLE_DENIED', `财务不应代替 BOSS 终审：${finL2.text}`)
+assert((await finance.call('POST', `/reimbursements/${rHigh.id}/payment`, { paymentDate: '2026-12-30', paymentMethod: '银行转账' })).status === 409, '未完成终审前不应允许登记打款')
+const l2Approve = await boss.call('POST', `/reimbursements/${rHigh.id}/advance`)
+assert(l2Approve.json.status === '待打款', `BOSS 终审后应进入待打款：${l2Approve.text}`)
+assert((await finance.call('POST', `/reimbursements/${rHigh.id}/payment`, { paymentDate: '2026-12-30', paymentMethod: '银行转账', transactionReference: 'ML-800-001' })).json.status === '已报销', '终审通过后财务打款登记失败')
+
+const rRej = await makeReimbForSmoke(smEmp1, 650, `终审驳回报销-${suffix}`)
+await smEmp1.call('POST', `/reimbursements/${rRej.id}/advance`)
+await finance.call('POST', `/reimbursements/${rRej.id}/advance`)
+const rejL2 = await boss.call('POST', `/reimbursements/${rRej.id}/reject`, { reason: '终审发现行程单缺失' })
+assert(rejL2.json.status === '已驳回' && rejL2.json.approvalLevel === 1, `BOSS 在二级驳回应正常退回并释放：${rejL2.text}`)
+
+const arSelfOn = await finance.call('PUT', '/approval-rules', { enabled: true, thresholdAmount: 500, forbidSelfApproval: true })
+assert(arSelfOn.json.forbidSelfApproval === true, '保存禁止自审批规则失败')
+const finSelfR = await makeReimbForSmoke(finance, 66, `财务本人报销-${suffix}`)
+await finance.call('POST', `/reimbursements/${finSelfR.id}/advance`)
+const finSelfApprove = await finance.call('POST', `/reimbursements/${finSelfR.id}/advance`)
+assert(finSelfApprove.status === 403 && finSelfApprove.json.error?.code === 'SELF_APPROVAL_FORBIDDEN', `财务审批本人单据未被职责分离拦截：${finSelfApprove.text}`)
+assert((await boss.call('POST', `/reimbursements/${finSelfR.id}/advance`)).json.status === '待打款', '开启职责分离后 BOSS 可审批财务本人单据')
+
+const arRestore = await finance.call('PUT', '/approval-rules', { enabled: false, thresholdAmount: 500, forbidSelfApproval: false })
+assert(arRestore.json.enabled === false && arRestore.json.forbidSelfApproval === false, '恢复默认审批规则失败')
+
 console.log(`API_LEDGER_SMOKE_PASS checks=${checks} company=${boot.json.company.name} invoice=${invoiceId} paidReimbursement=${rid}`)

@@ -21,7 +21,9 @@ import {
   canCancelReimbursement,
   fromDbSource,
   isApproverRole,
+  checkApprovalStageRole,
   planAdvance,
+  requiredApprovalSteps,
   shanghaiDate,
   toDbSource,
   toFrontStatus,
@@ -149,6 +151,9 @@ function serializeReimbursement(r: ReimbursementFull, names: Map<string, string>
     invoiceIds,
     note: r.note,
     totalAmount: centsToYuan(r.totalAmountCents),
+    approvalLevel: r.approvalLevel,
+    approvalStepsRequired: r.approvalStepsRequired,
+    level1ApproverName: r.level1ApproverName,
     history,
     ...(activePayment
       ? {
@@ -634,23 +639,46 @@ export class LedgerService {
         })
       }
 
+      const rule = await tx.approvalRule.findUnique({ where: { companyId: auth.companyId } })
+      if (plan.kind === 'approve') {
+        const stageCheck = checkApprovalStageRole(auth, r, Boolean(rule?.forbidSelfApproval))
+        if (!stageCheck.ok) throw new ForbiddenException({ code: stageCheck.code, message: stageCheck.message })
+      }
+
       const now = new Date()
+      if (plan.kind === 'approve' && r.approvalStepsRequired === 2 && r.approvalLevel === 1) {
+        const next = await tx.reimbursement.update({
+          where: { id: r.id },
+          data: { approvalLevel: 2, level1ApproverName: auth.name, version: { increment: 1 } },
+          include: reimbursementInclude,
+        })
+        const note = `财务初审通过（${auth.name}），转 BOSS 终审`
+        await tx.reimbursementStatusHistory.create({
+          data: { reimbursementId: r.id, fromStatus: 'PENDING_APPROVAL', toStatus: 'PENDING_APPROVAL', actorUserId: auth.userId, note, requestId: requestId || null },
+        })
+        await this.audit(tx, auth, 'reimbursement.approve_level1', 'Reimbursement', r.id, { status: r.status, approvalLevel: 1 }, { status: next.status, approvalLevel: 2, totalAmountCents: totalAmountCents.toString() }, requestId)
+        const bosses = await tx.membership.findMany({ where: { companyId: auth.companyId, status: 'ACTIVE', role: 'BOSS', userId: { not: auth.userId } }, select: { userId: true } })
+        if (bosses.length) await tx.notification.createMany({ data: bosses.map((b) => ({ companyId: auth.companyId, recipientUserId: b.userId, title: `报销单待终审：${r.title}`, body: `${auth.name} 已完成财务初审，金额 ¥${(Number(totalAmountCents) / 100).toFixed(2)}，请进行 BOSS 终审`, link: '/reimbursements' })) })
+        return next
+      }
+
+      const level2Note = plan.kind === 'approve' && r.approvalStepsRequired === 2 ? 'BOSS 终审通过，等待财务线下付款' : plan.note
       const next = await tx.reimbursement.update({
         where: { id: r.id },
         data: {
           status: plan.to,
           totalAmountCents,
           version: { increment: 1 },
-          ...(plan.kind === 'submit' ? { submittedAt: r.submittedAt || now } : {}),
-          ...(plan.kind === 'approve' ? { approvedAt: now } : {}),
-          ...(plan.kind === 'reorganize' ? { rejectedAt: null } : {}),
+          ...(plan.kind === 'submit' ? { submittedAt: r.submittedAt || now, approvalStepsRequired: requiredApprovalSteps(rule, totalAmountCents), approvalLevel: 1, level1ApproverName: '' } : {}),
+          ...(plan.kind === 'approve' ? { approvedAt: now, approvalLevel: 1 } : {}),
+          ...(plan.kind === 'reorganize' ? { rejectedAt: null, approvalStepsRequired: 1, approvalLevel: 1, level1ApproverName: '' } : {}),
         },
         include: reimbursementInclude,
       })
       await tx.reimbursementStatusHistory.create({
-        data: { reimbursementId: r.id, fromStatus: plan.from, toStatus: plan.to, actorUserId: auth.userId, note: plan.note, requestId: requestId || null },
+        data: { reimbursementId: r.id, fromStatus: plan.from, toStatus: plan.to, actorUserId: auth.userId, note: level2Note, requestId: requestId || null },
       })
-      await this.audit(tx, auth, `reimbursement.${plan.kind}`, 'Reimbursement', r.id, { status: r.status }, { status: next.status, totalAmountCents: totalAmountCents.toString() }, requestId)
+      await this.audit(tx, auth, `reimbursement.${plan.kind}`, 'Reimbursement', r.id, { status: r.status }, { status: next.status, approvalStepsRequired: next.approvalStepsRequired, totalAmountCents: totalAmountCents.toString() }, requestId)
       if (plan.kind === 'submit') {
         const approvers = await tx.membership.findMany({ where: { companyId: auth.companyId, status: 'ACTIVE', role: { in: ['FINANCE', 'BOSS'] }, userId: { not: auth.userId } }, select: { userId: true } })
         if (approvers.length) await tx.notification.createMany({ data: approvers.map((a) => ({ companyId: auth.companyId, recipientUserId: a.userId, title: `新报销单待审批：${r.title}`, body: `${r.claimantNameSnapshot} 提交，金额 ¥${(Number(totalAmountCents) / 100).toFixed(2)}`, link: '/reimbursements' })) })
@@ -672,9 +700,12 @@ export class LedgerService {
       if (r.status !== 'PENDING_APPROVAL') {
         throw new ConflictException({ code: 'INVALID_REJECT_STATE', message: '只有审批中的报销单可以驳回' })
       }
+      const rule = await tx.approvalRule.findUnique({ where: { companyId: auth.companyId } })
+      const stageCheck = checkApprovalStageRole(auth, r, Boolean(rule?.forbidSelfApproval))
+      if (!stageCheck.ok) throw new ForbiddenException({ code: stageCheck.code, message: stageCheck.message })
       const next = await tx.reimbursement.update({
         where: { id: r.id },
-        data: { status: 'REJECTED', rejectedAt: new Date(), version: { increment: 1 } },
+        data: { status: 'REJECTED', rejectedAt: new Date(), approvalLevel: 1, level1ApproverName: '', version: { increment: 1 } },
         include: reimbursementInclude,
       })
       await tx.reimbursementItem.updateMany({ where: { reimbursementId: r.id }, data: { releasedAt: new Date() } })

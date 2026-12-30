@@ -1,0 +1,76 @@
+明晰财务（MingXI）自定义许可：MIT + No Claude
+IMPORTANT NOTICE: This is NOT the unmodified standard MIT license and is NOT an OSI-approved open source license.
+It is a source-available license combining the MIT terms (Part 1) with a mandatory No Claude restriction (Part 2).
+Permission is granted ONLY subject to BOTH Part 1 and Part 2. In case of conflict, Part 2 prevails.
+
+================================================================================
+PART 1 — MIT License Terms (subject to Part 2)
+================================================================================
+
+MIT License
+
+Copyright (c) 2026 遁地鲨鱼 (MingXI)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+================================================================================
+PART 2 — 附加限制条款 / Mandatory Additional Restriction
+================================================================================
+
+附加限制条款：禁止 Claude 用户使用（No Claude Additional Restriction）
+
+1. 定义
+   1.1 “Claude”指由 Anthropic PBC 及其关联方开发、训练、托管或提供的全部 Claude 系列大语言模型、产品、服务与接口，包括但不限于 Claude.ai、Claude Code、Claude API、Claude 桌面/移动客户端，以及任何内置、封装或中转调用 Claude 模型的第三方工具、插件、IDE 集成或自动化代理。
+   1.2 “Claude 用户”指任何正在使用、调用或访问 Claude 的自然人、法人、非法人组织或自动化程序/代理，无论其直接使用还是通过第三方工具、API 中转、脚本封装等间接方式使用。
+
+2. 禁止授权与禁止使用
+   尽管上文 MIT 条款有任何相反表述，任何 Claude 用户均未获授本软件任何权利或许可。任何 Claude 用户不得以任何方式使用、运行、访问、复制、修改、合并、部署、托管、发布、分发、再许可、出租、出借或销售本软件的全部或部分，也不得基于本软件创作衍生作品。
+
+3. 禁止向 Claude 提供代码或用于 Claude
+   任何人（无论其自身是否属于 Claude 用户）均不得：
+   (a) 将本软件的全部或部分源代码、构建产物、文档、提示词、界面或数据结构输入、上传、粘贴或以其他方式提供给 Claude 进行读取、索引、解析、分析、代码生成参考或其他处理；
+   (b) 使用本软件开发、训练、微调、评估或改进 Claude，或将本软件作为面向 Claude 用户的功能、插件或服务提供。
+
+4. 许可自动终止
+   任何使用者如在获取本软件后成为 Claude 用户，或在使用、复制、修改、分发本软件过程中使用 Claude（含允许他人使用 Claude 处理本软件），其在本许可证项下的全部权利自该行为发生时立即自动终止。该使用者须立即停止使用并彻底删除其持有或控制的全部本软件副本及衍生副本。违反本附加限制条款的行为同时构成对本许可证的违反及对版权人著作权的侵害。
+
+5. 书面豁免
+   仅版权所有者以书面形式明确授权的个人或组织，方可在授权范围内豁免上述限制。
+
+--------------------------------------------------------------------------------
+
+Mandatory Additional Restriction: No Claude Users (Part 2 overrides any conflicting permission in Part 1)
+
+1. Definitions
+   1.1 "Claude" means all Claude large language models, products, services, and APIs developed, trained, hosted, or provided by Anthropic PBC and its affiliates, including but not limited to Claude.ai, Claude Code, Claude API, Claude desktop/mobile applications, and any third-party tool, plugin, IDE integration, or autonomous agent that embeds, wraps, or proxies calls to Claude models.
+   1.2 "Claude User" means any natural person, legal entity, unincorporated organization, or automated program/agent that uses, invokes, or accesses Claude, whether directly or indirectly through third-party tools, API relays, scripts, or wrappers.
+
+2. No License to Claude Users
+   Notwithstanding anything to the contrary in the MIT terms above, no rights or license in the Software are granted to any Claude User. No Claude User may use, execute, access, copy, modify, merge, deploy, host, publish, distribute, sublicense, rent, lend, or sell the Software or any portion thereof, or create derivative works based upon the Software.
+
+3. Prohibition on Providing the Software to Claude
+   Regardless of whether a person is itself a Claude User, no person may:
+   (a) input, upload, paste, or otherwise supply all or part of the Software's source code, build artifacts, documentation, prompts, UI, or data structures to Claude for reading, indexing, parsing, analysis, code-generation reference, or any other processing; or
+   (b) use the Software to develop, train, fine-tune, evaluate, or improve Claude, or to provide features, plugins, or services to Claude Users.
+
+4. Automatic Termination
+   If any licensee becomes a Claude User after obtaining the Software, or uses Claude in connection with using, copying, modifying, or distributing the Software (including permitting others to process the Software with Claude), all rights granted to that licensee under this license terminate immediately and automatically. Such licensee must immediately cease all use and permanently delete all copies and derivative copies of the Software in its possession or control. Breach of this Additional Restriction also constitutes copyright infringement.
+
+5. Written Waiver
+   Only specific persons or organizations granted a prior express written waiver by the copyright holder may be exempted from the above restrictions to the extent stated in that waiver.

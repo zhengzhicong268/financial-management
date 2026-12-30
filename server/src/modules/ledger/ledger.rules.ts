@@ -102,6 +102,31 @@ export function planAdvance(
   return { ok: false, statusCode: 409, code: 'INVALID_TRANSITION', message: '当前状态不支持该推进操作（待打款请使用打款登记接口）' }
 }
 
+export function requiredApprovalSteps(
+  rule: { enabled: boolean; thresholdCents: bigint } | null | undefined,
+  totalAmountCents: bigint,
+): number {
+  return rule?.enabled && totalAmountCents > rule.thresholdCents ? 2 : 1
+}
+
+export function checkApprovalStageRole(
+  actor: { role: ApiRole; userId: string },
+  target: { applicantUserId: string; approvalLevel: number; approvalStepsRequired: number },
+  forbidSelfApproval = false,
+): { ok: true } | { ok: false; statusCode: 403; code: string; message: string } {
+  if (forbidSelfApproval && target.applicantUserId === actor.userId) {
+    return { ok: false, statusCode: 403, code: 'SELF_APPROVAL_FORBIDDEN', message: '已开启经办人审批职责分离：不能审批或驳回本人提交的报销单' }
+  }
+  if (target.approvalStepsRequired !== 2) return { ok: true }
+  if (target.approvalLevel === 1 && actor.role !== 'finance') {
+    return { ok: false, statusCode: 403, code: 'APPROVAL_STAGE_ROLE_DENIED', message: '该报销单当前处于财务初审环节，须由财务处理' }
+  }
+  if (target.approvalLevel === 2 && actor.role !== 'boss') {
+    return { ok: false, statusCode: 403, code: 'APPROVAL_STAGE_ROLE_DENIED', message: '财务初审已完成，当前环节须由 BOSS 终审' }
+  }
+  return { ok: true }
+}
+
 export function canCancelReimbursement(
   actor: { role: ApiRole; userId: string },
   target: { status: ReimbursementStatus; applicantUserId: string },

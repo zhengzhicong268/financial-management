@@ -23,6 +23,7 @@ import { PayrollModule } from './modules/payroll/payroll.module'
 import { DownloadsModule } from './modules/downloads/downloads.module'
 import { PartnersModule } from './modules/partners/partners.module'
 import { VouchersModule } from './modules/vouchers/vouchers.module'
+import { ApprovalRulesModule } from './modules/approval-rules/approval-rules.module'
 
 @Module({
   imports: [
@@ -46,6 +47,7 @@ import { VouchersModule } from './modules/vouchers/vouchers.module'
     DownloadsModule,
     PartnersModule,
     VouchersModule,
+    ApprovalRulesModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: AuthGuard },

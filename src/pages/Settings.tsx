@@ -3,6 +3,7 @@ import { Building2, Check, CloudUpload, DatabaseBackup, Download, FileCheck2, Ke
 import { toast } from 'sonner'
 import { PageHeader, Field } from '@/components/shared'
 import AutoBackupCard from '@/components/AutoBackupCard'
+import ApprovalRuleCard from '@/components/ApprovalRuleCard'
 import { PwaInstallCard } from '@/components/PwaInstallCard'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -78,6 +79,8 @@ export default function Settings() {
         </section>
 
         <PwaInstallCard />
+
+        {user && ['finance', 'boss'].includes(user.role) && <ApprovalRuleCard />}
 
         <section className="rounded-2xl border border-border bg-[#fcfdfc] p-5 md:p-6">
           <div className="flex items-center gap-3"><span className="flex size-10 items-center justify-center rounded-xl bg-[#e5efe8] text-primary"><DatabaseBackup className="size-5" /></span><div><h2 className="font-display text-lg font-semibold text-ink">数据与安全</h2><p className="mt-1 text-xs text-muted-foreground">台账已保存到 PostgreSQL，多浏览器登录共享同一份数据</p></div></div>

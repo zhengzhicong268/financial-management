@@ -90,6 +90,9 @@ export interface Reimbursement {
   claimant: string
   submitDate: string
   status: ReimbursementStatus
+  approvalLevel?: number
+  approvalStepsRequired?: number
+  level1ApproverName?: string
   expenseIds: string[]
   invoiceIds: string[]
   note: string

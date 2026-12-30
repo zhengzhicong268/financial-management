@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canCancelReimbursement, deriveInvoiceStatus, planAdvance } from '../src/modules/ledger/ledger.rules'
+import { canCancelReimbursement, checkApprovalStageRole, deriveInvoiceStatus, planAdvance, requiredApprovalSteps } from '../src/modules/ledger/ledger.rules'
 import { createExpenseSchema, createInvoiceSchema } from '../src/modules/ledger/ledger.schemas'
 
 const admin = { role: 'admin' as const, userId: 'u-admin' }
@@ -70,5 +70,30 @@ describe('账务输入校验', () => {
     expect(createInvoiceSchema.safeParse({ ...validInvoice, number: '12345678' }).success).toBe(true)
     expect(createInvoiceSchema.safeParse({ ...validInvoice, date: '2026-02-30' }).success).toBe(false)
     expect(createInvoiceSchema.safeParse({ ...validInvoice, buyerTaxId: 'BAD' }).success).toBe(false)
+  })
+})
+
+describe('多级审批阶段规则', () => {
+  it('按启用状态与阈值（严格大于）计算审批级数', () => {
+    expect(requiredApprovalSteps({ enabled: true, thresholdCents: 50000n }, 50000n)).toBe(1)
+    expect(requiredApprovalSteps({ enabled: true, thresholdCents: 50000n }, 50001n)).toBe(2)
+    expect(requiredApprovalSteps({ enabled: false, thresholdCents: 50000n }, 999999n)).toBe(1)
+    expect(requiredApprovalSteps(null, 999999n)).toBe(1)
+  })
+  it('两级审批中一级仅财务可操作、二级仅 BOSS 可操作', () => {
+    const base = { applicantUserId: 'u-emp', approvalLevel: 1, approvalStepsRequired: 2 }
+    expect(checkApprovalStageRole({ role: 'finance', userId: 'u-fin' }, base).ok).toBe(true)
+    expect(checkApprovalStageRole({ role: 'boss', userId: 'u-boss' }, base).ok).toBe(false)
+    expect(checkApprovalStageRole({ role: 'boss', userId: 'u-boss' }, { ...base, approvalLevel: 2 }).ok).toBe(true)
+    expect(checkApprovalStageRole({ role: 'finance', userId: 'u-fin' }, { ...base, approvalLevel: 2 }).ok).toBe(false)
+    expect(checkApprovalStageRole({ role: 'employee', userId: 'u-emp' }, { ...base, approvalStepsRequired: 1 }).ok).toBe(true)
+  })
+  it('开启职责分离后禁止审批本人报销单，单级审批不受角色阶段限制', () => {
+    const self = { applicantUserId: 'u-fin', approvalLevel: 1, approvalStepsRequired: 1 }
+    expect(checkApprovalStageRole({ role: 'finance', userId: 'u-fin' }, self, false).ok).toBe(true)
+    const blocked = checkApprovalStageRole({ role: 'finance', userId: 'u-fin' }, self, true)
+    expect(blocked.ok).toBe(false)
+    if (!blocked.ok) expect(blocked.code).toBe('SELF_APPROVAL_FORBIDDEN')
+    expect(checkApprovalStageRole({ role: 'boss', userId: 'u-boss' }, { ...self, approvalStepsRequired: 1 }).ok).toBe(true)
   })
 })
