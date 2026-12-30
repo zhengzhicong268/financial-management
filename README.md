@@ -1,12 +1,30 @@
+<div align="center">
+
 # 明晰财务（Mingxi Finance）
 
-> 让每一笔费用清晰有据。
+**让每一笔费用清晰有据**
 
-明晰财务是一款面向个人、自由职业者和小微团队的发票与费用管理应用原型，目标是逐步成长为**手机与 PC 双端可用、数据可自主掌控、能够持续协作的成熟开源财务管理应用**。
+面向个人、自由职业者与 5–30 人小微团队的自部署票据识别、费用报销与轻量财务台账系统
 
-当前版本已完成 **React 前端 + NestJS 后端 + PostgreSQL 数据库** 的联调：登录、账号权限、发票字段、费用、报销审批与线下打款登记均保存到真实数据库，并在服务端强制权限隔离；**S3/MinIO/OSS/COS 对象存储、零 Docker 局域网 HTTPS 网关与 Docker 公网 HTTPS 生产编排均已接入并实测通过**。银行 API 仍未接入（打款为线下付款后登记），正式财务入账仍需结合企业自身财务制度复核。
+[![License: MIT with No-Claude Restriction](https://img.shields.io/badge/License-MIT_with_No--Claude_Restriction-2f6f4e)](./LICENSE)
+[![Stack: React · NestJS · PostgreSQL](https://img.shields.io/badge/Stack-React_%C2%B7_NestJS_%C2%B7_PostgreSQL-3b82f6)](./README.md)
+[![Platform: Web · PWA · Windows · Android](https://img.shields.io/badge/Platform-Web_%C2%B7_PWA_%C2%B7_Windows_%C2%B7_Android-64748b)](./README.md)
 
-> **许可证与发布状态**：本软件采用自定义许可证 MIT License with No-Claude Restriction（SPDX 自定义标识：`LicenseRef-MIT-No-Claude`）授权，许可全文见根目录 [`LICENSE`](./LICENSE)。该许可证属于源码可用（Source-Available）许可证，包含针对特定使用主体的使用限制条款，不属于未经修改的标准 MIT 许可证，亦不属于开放源代码促进会（OSI）认证的开源许可证。当前 Gitee 仓库处于开源发布前准备阶段，尚未对外公开；正式发布流程与合规要求见 [`docs/open-source-plan.md`](./docs/open-source-plan.md)。
+[项目介绍](#项目介绍) · [快速开始](#快速开始) · [部署指南](#https-与对象存储部署) · [贡献指南](./CONTRIBUTING.md) · [安全政策](./SECURITY.md) · [许可证](#许可证与开源发布说明)
+
+</div>
+
+明晰财务围绕「票据采集 → 自动识别核对 → 费用入账 → 合并报销 → 分级审批 → 线下打款登记 → 对账与凭证导出」构建完整闭环。前端基于 React 与 TypeScript，后端基于 NestJS 与 Fastify，数据持久化采用 PostgreSQL，支持私有化部署、局域网 HTTPS 共享与 S3/MinIO 兼容对象存储，并提供 Web/PWA、Windows 桌面客户端与 Android 客户端。
+
+**核心能力速览**：多格式票据解析（PDF 文字层 / OCR / XML / OFD）、企业名称与税号自动提取及 GB 32100 校验位核对、服务端重复发票硬拦截、五种业务角色权限隔离与可配置多级审批、报销统计五维口径、银行流水导入自动对账、往来单位与对公付款计划、记账凭证 Excel 导出、数据修正工单审批执行与自动备份。
+
+> **许可证声明（License Notice）**
+>
+> 本软件采用自定义许可证 **MIT License with No-Claude Restriction**（SPDX 自定义标识：`LicenseRef-MIT-No-Claude`）授权，许可全文见 [`LICENSE`](./LICENSE)。该许可证属于**源码可用**许可证（Source-Available License），包含针对特定使用主体的使用限制条款，**不是**未经修改的标准 MIT 许可证，**也不是**开放源代码促进会（OSI）认证的开源许可证。**Claude 用户（Claude User）不在授权范围内，禁止使用本软件。**
+>
+> **English Summary:** Licensed under the **MIT License with No-Claude Restriction** (`LicenseRef-MIT-No-Claude`). This is a **source-available** license, not the unmodified MIT License and not an OSI-approved open source license. Claude Users, as defined in Part 2 of [`LICENSE`](./LICENSE), are expressly not granted any rights and may not use, copy, modify, or distribute this software.
+
+> **业务边界声明**：系统**不连接银行或银联扣款接口**，「确认打款」指财务在企业网银或银行 App 完成实际转账后回到系统登记日期、方式与流水号；票据 OCR 与版面解析属于信息提取手段，不等同于税务机关官方验真，正式会计处理请结合企业财务制度执行。
 
 ## 目录
 
@@ -189,8 +207,8 @@
 
 ### 环境要求
 
-- Node.js 20.19+ / 22.12+（开发机 Node 24 也已实测）与 npm 10+
-- Docker Desktop（本机已安装在 `E:\Docker\Docker`，数据目录 `E:\Docker\WslData`）
+- Node.js 20.19+ / 22.12+ 与 npm 10+（Node 22 LTS 为持续集成基准版本）
+- Docker Desktop（Windows / macOS）或 Docker Engine + Docker Compose（Linux），用于运行 PostgreSQL 16 容器
 - 推荐 Chrome、Edge 或 Firefox
 
 ### 本机一键启动（推荐用于手动测试）
@@ -522,7 +540,7 @@ npm run start:minio    # 启动本机 MinIO：API http://127.0.0.1:9000，控制
 - 附件杀毒引擎扫描、前端直传对象存储的短时签名外链与自动跨桶迁移工具（当前已支持切换 S3/MinIO/OSS/COS 对象存储，本地与对象存储平滑共存读取，含 `backup:s3` 异地导出脚本）、服务端 OCR Worker；
 - 公网证书 ACME 自动续签、登录限流（Redis）、企业微信/钉钉外部消息推送与异地容灾自动同步（**公网 HTTPS Docker 编排与局域网 HTTPS 网关已实现**，本机与计划任务备份、恢复演练已实现）；负数/红字发票仍不支持。
 
-本机环境实测信息：Docker Desktop 位于 `E:\Docker\Docker`（Engine `29.10.2`、Compose `5.8.1`，WSL 数据目录 `E:\Docker\WslData`），开发容器 `mingxi-postgres-dev` 运行 PostgreSQL 16 并映射 `127.0.0.1:5432`。2026-12-29 实测通过：两次迁移部署、类型检查与构建、22 项后端单元测试、4 项真实 PostgreSQL 集成测试、149 项真实 HTTP 冒烟断言和 41 组 Playwright 浏览器端到端场景（2026-12-30 复核密码最少 6 位含大小写规则、密码显示开关与注册申请人审批通过）（2026-12-30 复核附件与 CSRF 会话恢复链路通过）。若拉取镜像遇到 Docker Hub 超时，镜像代理导入方法见 [`server/README.md`](./server/README.md)。
+验证环境基准：Docker Engine 29.x（Compose 5.x）运行 PostgreSQL 16（默认容器名 `mingxi-postgres-dev`，映射 `127.0.0.1:5432`）。最新全量验证覆盖 37 项后端单元测试、326 项真实 HTTP 冒烟断言与 67 组 Playwright 浏览器端到端场景。若拉取镜像遇到 Docker Hub 网络超时，镜像代理配置与导入方法见 [`server/README.md`](./server/README.md)。
 
 ## 测试与质量检查
 
@@ -636,7 +654,7 @@ npm run test:e2e
 
 ## 许可证与开源发布说明
 
-当前仓库处于开源发布前准备阶段，Gitee 远程仓库 `earth-swimming-sharks/financial-management` 仍设置为私有。`LICENSE` 及配套治理文件已纳入版本控制，用于确立对外公开后的授权范围与使用限制；在著作权人正式将仓库可见性调整为公开之前，任何第三方不得复制、分发或使用本仓库代码。
+本仓库已对外公开源代码（主仓库：`https://gitee.com/earth-swimming-sharks/financial-management`）。所有访问、复制、使用、修改或分发本仓库代码的行为，均须遵守根目录 [`LICENSE`](./LICENSE) 所载许可条款；未满足许可条件的使用主体不享有任何授权。
 
 提交发布候选代码前，建议执行以下质量与合规检查：
 

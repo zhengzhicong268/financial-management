@@ -1,6 +1,6 @@
 # 明晰财务开源（源码公开）路线图与许可合规方案
 
-> 文档状态：开源发布前准备阶段（Pre-release）。当前 Gitee 仓库设置为私有，尚未对外公开。本文档载明本软件对外公开源码前的许可证方案、已完成的合规准备项及正式发布操作程序。
+> 文档说明：本文档载明本软件的许可证方案、源码公开前的安全与合规审查结果、首次公开发布流程记录及公开后的维护策略。主仓库地址：`https://gitee.com/earth-swimming-sharks/financial-management`。
 
 ## 1. 项目定位与业务边界声明
 
@@ -39,7 +39,7 @@
 - [x] `scripts/check-open-source-readiness.mjs` 与 `npm run check:opensource`：扫描 git 已跟踪文件中的 `.env`、私钥/keystore、真实发票目录、安装包、>5MB 大文件与常见 API 密钥格式，并校验 `LICENSE` 条款齐全。
 - [x] Git 提交历史安全审计：当前全部历史提交未包含 `server/.env`、私钥、TLS 证书、keystore 或 `test-data/invoice-samples/files/` 真实发票样本；仓库内 `src/test/fixtures/invoice.*` 为虚构测试夹具。因此当前版本历史无需执行重写（History Rewrite）操作。
 
-## 4. 正式对外发布操作程序（按序执行）
+## 4. 对外发布与版本分发标准程序（按序执行）
 
 1. **确认著作权人署名主体**：`LICENSE` 当前版权署名为 `Copyright (c) 2026 遁地鲨鱼 (MingXI)`。如需变更为真实姓名或法人主体全称，应在公开前修改 `LICENSE` 并提交至主分支。
 2. **明确商标与品牌使用边界**：许可证仅授予代码著作权许可，不包含商标权授权。建议在 README 载明：未经著作权人许可，二次分发版本或商业部署不得以「明晰财务官方」名义进行宣传或暗示官方背书（经重命名的衍生分支不在此限）。

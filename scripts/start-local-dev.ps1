@@ -2,8 +2,8 @@
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $serverDir = Join-Path $root 'server'
-$dockerBin = 'E:\Docker\Docker\resources\bin'
-if (Test-Path $dockerBin) { $env:Path = "$dockerBin;$env:Path" }
+$dockerCandidates = @('E:\Docker\Docker\resources\bin', (Join-Path $env:ProgramFiles 'Docker\Docker\resources\bin'))
+foreach ($dockerBin in $dockerCandidates) { if ($dockerBin -and (Test-Path $dockerBin)) { $env:Path = "$dockerBin;$env:Path"; break } }
 
 Write-Host '=== 1/5 检查依赖与 .env ===' -ForegroundColor Cyan
 if (-not (Test-Path (Join-Path $root 'node_modules'))) {
