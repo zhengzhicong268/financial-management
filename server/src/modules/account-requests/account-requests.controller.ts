@@ -37,6 +37,13 @@ export class AccountRequestsController {
     return this.requests.submit(parseWithSchema(submitSchema, body))
   }
 
+  @Public()
+  @Get('status')
+  status(@Query('username') username?: string) {
+    const input = parseWithSchema(z.object({ username: z.string().trim().min(1, '请输入申请时使用的登录账号').max(64) }), { username })
+    return this.requests.statusOf(input.username)
+  }
+
   @Get()
   @Roles('hr', 'admin')
   list(@CurrentAuth() auth: AuthContext, @Query('status') status?: string) {

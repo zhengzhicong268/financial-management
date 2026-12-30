@@ -79,6 +79,32 @@ export class AccountRequestsService {
     return { request: serializeRequest(created), message: '申请已提交，人事审核通过后即可使用该账号登录' }
   }
 
+  /** 访客公开查询本人申请进度：只返回最新一条申请的状态、时间与驳回原因，不暴露姓名、备注或哈希。 */
+  async statusOf(rawUsername: string) {
+    const username = rawUsername.trim().toLowerCase()
+    const latest = await this.prisma.accountRequest.findFirst({
+      where: { usernameNormalized: username },
+      orderBy: { createdAt: 'desc' },
+      select: { status: true, rejectReason: true, createdAt: true, reviewedAt: true },
+    })
+    if (!latest) {
+      return { found: false, message: '未找到该登录账号的申请记录，请核对账号名拼写或直接提交开通申请' }
+    }
+    const messageByStatus: Record<AccountRequestStatus, string> = {
+      PENDING: '申请已提交，正在等待人事审核',
+      APPROVED: '人事已批准开通，返回登录即可使用你的账号密码登录',
+      REJECTED: '该申请未通过审核，可查看原因后重新提交申请',
+    }
+    return {
+      found: true,
+      status: latest.status,
+      message: messageByStatus[latest.status],
+      createdAt: latest.createdAt.toISOString(),
+      ...(latest.reviewedAt ? { reviewedAt: latest.reviewedAt.toISOString() } : {}),
+      ...(latest.status === 'REJECTED' ? { rejectReason: latest.rejectReason } : {}),
+    }
+  }
+
   async list(actor: AuthContext, status?: AccountRequestStatus) {
     requireRequestReviewer(actor)
     const rows = await this.prisma.accountRequest.findMany({

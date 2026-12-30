@@ -435,6 +435,19 @@ try {
   await approvedPage.locator('header').getByText(regRealName, { exact: true }).waitFor()
   pass('人事批准开通后，申请人使用 6 位大小写密码 Ab1234 成功登录并显示真实姓名')
 
+  const queryStatusPage = await (await browser.newContext()).newPage()
+  await queryStatusPage.goto(`${baseURL}/login`, { waitUntil: 'networkidle' })
+  await queryStatusPage.getByRole('button', { name: '查询申请进度' }).click()
+  const statusDialog = queryStatusPage.getByRole('dialog')
+  await statusDialog.getByRole('heading', { name: '查询账号申请进度' }).waitFor()
+  await statusDialog.getByPlaceholder('输入你申请时填写的登录账号').fill(regUsername)
+  await statusDialog.getByRole('button', { name: '查询进度' }).click()
+  await statusDialog.getByText('已批准开通', { exact: true }).waitFor({ timeout: 10000 })
+  await statusDialog.getByRole('button', { name: '去登录' }).click()
+  await statusDialog.waitFor({ state: 'hidden' })
+  assert(await queryStatusPage.getByLabel('登录账号').inputValue() === regUsername, '查询进度点击去登录后未带入申请的账号名')
+  pass('登录页可公开查询本人申请进度（显示已批准开通），点击去登录自动填入账号名')
+
   const allErrors = [...fin.errors, ...emp.errors, ...boss.errors, ...adm.errors, ...pwdUser.errors, ...hr.errors]
   assert(allErrors.length === 0, `浏览器运行期异常：${allErrors.join(' | ')}`)
   console.log(`BACKEND_UI_E2E_PASS checks=${checks.length}`)

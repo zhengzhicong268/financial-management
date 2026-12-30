@@ -12,12 +12,13 @@ import { passwordPolicyError } from '@/lib/password'
 interface Props {
   open: boolean
   onOpenChange: (open: boolean) => void
+  initialUsername?: string
   onSubmitted: (username: string) => void
 }
 
 /** 未登录访客在登录页自助提交「开通账号申请」，由人事（HR）在账号管理中审核处理。 */
-export default function RegisterRequestDialog({ open, onOpenChange, onSubmitted }: Props) {
-  const [username, setUsername] = useState('')
+export default function RegisterRequestDialog({ open, onOpenChange, initialUsername = '', onSubmitted }: Props) {
+  const [username, setUsername] = useState(initialUsername)
   const [name, setName] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
