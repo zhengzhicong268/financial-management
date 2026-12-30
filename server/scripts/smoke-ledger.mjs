@@ -146,7 +146,10 @@ assert((await smEmp1.call('GET', '/reimbursements')).json.every((item) => item.i
 assert((await admin.call('POST', '/invoices', { number: '11223344', date: '2026-12-29', buyerName: 'A', sellerName: 'B', amount: 1 })).status === 403, 'admin 可录入发票')
 assert((await admin.call('GET', '/invoices')).status === 200, 'admin 无法查看台账')
 assert((await boss.call('PATCH', '/company/settings', { companyName: '明晰E2E测试有限公司', taxId: '91310115MA1K4X8W6G', monthlyBudget: 88888, reminderEnabled: true })).status === 200, 'BOSS 修改企业预算失败')
-assert((await smEmp1.call('GET', '/company/settings')).json.monthlyBudget === 88888, '企业设置未实时共享')
+assert((await boss.call('GET', '/company/settings')).json.monthlyBudget === 88888 && (await finance.call('GET', '/company/settings')).json.monthlyBudget === 88888, '财务或 BOSS 未读取到共享预算')
+assert(!('monthlyBudget' in (await smEmp1.call('GET', '/company/settings')).json) && !('monthlyBudget' in (await admin.call('GET', '/company/settings')).json), '普通员工或 admin 从设置接口获取到月度预算')
+const adminBudgetAttempt = await admin.call('PATCH', '/company/settings', { companyName: '明晰E2E测试有限公司', taxId: '91310115MA1K4X8W6G', monthlyBudget: 0, reminderEnabled: true })
+assert(adminBudgetAttempt.status === 200 && !('monthlyBudget' in adminBudgetAttempt.json) && (await boss.call('GET', '/company/settings')).json.monthlyBudget === 88888, 'admin 非预算设置保存影响预算或返回预算金额')
 assert((await smEmp1.call('PATCH', '/company/settings', { companyName: '越权改名公司', taxId: '', monthlyBudget: 0, reminderEnabled: true })).status === 403, '员工可修改企业设置')
 
 // 6. 原始附件上传、SHA-256 去重、魔数拦截、权限下载与发票关联
@@ -398,6 +401,7 @@ const bkHrClient = new Client()
 await bkHrClient.call('POST', '/auth/login', { username: 'hruser', password })
 assert((await smEmp1.call('GET', '/backup/status')).status === 403, '普通员工不应能读取自动备份配置')
 assert((await bkHrClient.call('GET', '/backup/status')).status === 403, '人事角色不应能读取自动备份配置')
+assert(!('monthlyBudget' in (await bkHrClient.call('GET', '/company/settings')).json), '人事角色从设置接口获取到月度预算')
 
 const bossBackupInit = await boss.call('GET', '/backup/status')
 assert(bossBackupInit.status === 200 && typeof bossBackupInit.json.settings.enabled === 'boolean' && Array.isArray(bossBackupInit.json.backups), `BOSS 读取备份状态失败：${bossBackupInit.text}`)
@@ -532,14 +536,17 @@ assert((await uploadImport(smEmp1, Buffer.from('not excel'), 'bad.xls')).status 
 // 15. P1 模块 + 简易工资/个人工资核算：项目预算拦截、申请核销、进销项与现金流联动、通知反馈、累计预扣个税与权限隔离
 // 15a. 项目预算标签与超预算拦截
 assert((await smEmp1.call('POST', '/projects', { name: '越权建项目' })).status === 403, '普通员工可创建项目档案')
+assert((await smEmp1.call('GET', '/projects')).status === 403 && (await admin.call('GET', '/projects')).status === 403, '员工或 admin 可直接读取项目预算列表')
 const proj1 = await finance.call('POST', '/projects', { name: `P1展会项目-${suffix}`, budget: 1000, warnPct: 50, hardBlock: true })
 assert([200, 201].includes(proj1.status) && proj1.json.id, `创建项目失败：${proj1.text}`)
 const proj1Id = proj1.json.id
+const projectOptions = await smEmp1.call('GET', '/projects/options')
+assert(projectOptions.status === 200 && projectOptions.json.some((p) => p.id === proj1Id) && projectOptions.json.every((p) => !('budget' in p) && !('spent' in p) && !('warnPct' in p) && !('hardBlock' in p)), '项目选项接口泄露预算、成本或控制参数')
 assert((await smEmp1.call('POST', '/expenses', { date: '2026-12-29', title: `项目内费用-${suffix}`, amount: 600, category: '市场推广', paymentMethod: '员工垫付', projectId: proj1Id })).status === 201, '预算内费用未保存成功')
 const projList1 = await finance.call('GET', '/projects')
 assert(projList1.json.find((p) => p.id === proj1Id)?.spent === 600 && projList1.json.find((p) => p.id === proj1Id)?.warning === true, '项目归集成本与预警比例计算不对')
 const overProjExp = await smEmp1.call('POST', '/expenses', { date: '2026-12-29', title: `超预算应拦截-${suffix}`, amount: 500, category: '市场推广', paymentMethod: '员工垫付', projectId: proj1Id })
-assert(overProjExp.status === 409 && overProjExp.json.error?.code === 'PROJECT_BUDGET_EXCEEDED', `超预算硬拦截未生效：${overProjExp.text}`)
+assert(overProjExp.status === 409 && overProjExp.json.error?.code === 'PROJECT_BUDGET_EXCEEDED' && !overProjExp.text.includes('预算 ¥'), `超预算硬拦截未生效或错误提示泄露预算金额：${overProjExp.text}`)
 
 // 15b. 事前申请/备用金审批与核销进度
 const reqA = await smEmp1.call('POST', '/requests', { type: 'LOAN', title: `出差备用金-${suffix}`, amount: 500, reason: '客户出差借款' })

@@ -104,7 +104,7 @@ export interface Reimbursement {
 export interface CompanySettings {
   companyName: string
   taxId: string
-  monthlyBudget: number
+  monthlyBudget?: number
   reimburserName: string
   reminderEnabled: boolean
 }

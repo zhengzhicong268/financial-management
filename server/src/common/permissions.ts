@@ -29,6 +29,10 @@ export function canManageBusinessLedger(actor: RoleActor): boolean {
   return actor.role === 'finance' || actor.role === 'boss'
 }
 
+export function canViewCompanyBudget(actor: { role: ApiRole }): boolean {
+  return actor.role === 'finance' || actor.role === 'boss'
+}
+
 /** 发票、费用与报销单的业务写入：员工/人事（限自己）及财务/BOSS；admin 只读台账并提修正工单。 */
 export function canCreateBusinessRecords(actor: { role: ApiRole }): boolean {
   return actor.role !== 'admin'

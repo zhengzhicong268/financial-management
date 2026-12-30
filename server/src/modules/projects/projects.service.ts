@@ -23,7 +23,7 @@ export async function assertProjectBudgetAllowed(db: PrismaService | import('@pr
     })
     const after = (sum._sum.amountCents || 0n) + amountCents
     if (after > project.budgetCents) {
-      throw new ConflictException({ code: 'PROJECT_BUDGET_EXCEEDED', message: `该项目已开启超预算拦截：项目「${project.name}」预算 ¥${(Number(project.budgetCents) / 100).toFixed(2)}，计入本笔后累计将达 ¥${(Number(after) / 100).toFixed(2)}，已阻止保存` })
+      throw new ConflictException({ code: 'PROJECT_BUDGET_EXCEEDED', message: `项目「${project.name}」已超出额度并开启硬拦截，本次费用未保存，请联系财务或管理层处理` })
     }
   }
 }
@@ -50,6 +50,14 @@ export class ProjectsService {
         overBudget: budget > 0 && spent > budget,
         createdAt: p.createdAt.toISOString(),
       }
+    })
+  }
+
+  async listOptions(auth: AuthContext) {
+    return this.prisma.project.findMany({
+      where: { companyId: auth.companyId },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true, name: true, department: true },
     })
   }
 

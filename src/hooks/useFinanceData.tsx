@@ -176,13 +176,13 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
   }, [runAndRefresh])
 
   const saveSettings = useCallback(async (settings: CompanySettings) => {
-    await runAndRefresh(() => apiRequest('/company/settings', {
-      method: 'PATCH',
-      body: {
-        companyName: settings.companyName, taxId: settings.taxId || '',
-        monthlyBudget: Number(settings.monthlyBudget || 0), reminderEnabled: settings.reminderEnabled,
-      },
-    }))
+    await runAndRefresh(() => {
+      const body: Record<string, unknown> = {
+        companyName: settings.companyName, taxId: settings.taxId || '', reminderEnabled: settings.reminderEnabled,
+      }
+      if (settings.monthlyBudget !== undefined) body.monthlyBudget = Number(settings.monthlyBudget)
+      return apiRequest('/company/settings', { method: 'PATCH', body })
+    })
   }, [runAndRefresh])
 
   const value = useMemo<FinanceContextValue>(() => ({

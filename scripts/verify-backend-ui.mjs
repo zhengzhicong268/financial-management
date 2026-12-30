@@ -61,6 +61,8 @@ try {
   await fin.page.reload({ waitUntil: 'networkidle' })
   await fin.page.getByRole('heading', { level: 1, name: /财务总览/ }).waitFor()
   pass('刷新页面后 HttpOnly Cookie 会话仍然有效，无需重新登录')
+  assert((await fin.page.getByText(/月度预算/).count()) > 0, '财务总览未向财务展示月度预算')
+  pass('财务角色可见月度预算摘要')
 
   await fin.page.getByRole('link', { name: '报销统计' }).click()
   await fin.page.getByRole('heading', { level: 1, name: '报销统计' }).waitFor()
@@ -112,6 +114,8 @@ try {
   await login(emp.page, 'employee', '林知夏')
   assert((await emp.page.getByRole('link', { name: '报销统计' }).count()) === 0, '员工菜单泄露报销统计')
   assert((await emp.page.getByRole('link', { name: '账号管理' }).count()) === 0, '员工菜单泄露账号管理')
+  assert((await emp.page.getByText(/月度预算/).count()) === 0, '员工总览泄露月度预算信息')
+  pass('员工总览不显示月度预算金额、占比或剩余额度')
   await emp.page.getByRole('link', { name: '发票管理' }).click()
   await emp.page.getByLabel('搜索发票').fill(seller)
   await emp.page.getByText('没有匹配的发票').waitFor()
@@ -1042,8 +1046,10 @@ try {
 
   await emp.page.goto(`${baseURL}/settings`, { waitUntil: 'networkidle' })
   assert((await emp.page.getByTestId('approval-rule-card').count()) === 0, '普通员工界面不应显示多级审批规则卡片')
+  assert((await emp.page.getByLabel('月度费用预算（元）').count()) === 0, '员工设置页显示月度预算输入框')
   await adm.page.goto(`${baseURL}/settings`, { waitUntil: 'networkidle' })
   assert((await adm.page.getByTestId('approval-rule-card').count()) === 0, 'admin 界面不应显示多级审批规则卡片')
+  assert((await adm.page.getByLabel('月度费用预算（元）').count()) === 0, 'admin 设置页显示月度预算输入框')
   pass('设置页多级审批规则卡片可保存开启，员工与 admin 无此配置入口')
 
   const mlSeller = `E2E多级审批供应商${Math.floor(1000 + Math.random() * 8999)}`

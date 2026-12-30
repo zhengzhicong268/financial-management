@@ -28,6 +28,7 @@ export default function Settings() {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const canEdit = Boolean(user && ['finance', 'boss', 'admin'].includes(user.role))
+  const canViewBudget = Boolean(user && ['finance', 'boss'].includes(user.role))
 
   useEffect(() => setForm(settings), [settings])
 
@@ -36,10 +37,10 @@ export default function Settings() {
     if (!form.companyName.trim()) return setError('请填写企业名称')
     const taxCheck = checkTaxIdDetailed(form.taxId)
     if (!taxCheck.ok) return setError(taxCheck.message)
-    if (form.monthlyBudget < 0) return setError('月度预算不能小于 0')
+    if (canViewBudget && (form.monthlyBudget ?? 0) < 0) return setError('月度预算不能小于 0')
     setSaving(true)
     try {
-      await saveSettings({ ...form, companyName: form.companyName.trim(), taxId: normalizeTaxId(form.taxId), reimburserName: form.reimburserName.trim() || '我' })
+      await saveSettings({ ...form, companyName: form.companyName.trim(), taxId: normalizeTaxId(form.taxId), reimburserName: form.reimburserName.trim() || '我', monthlyBudget: canViewBudget ? form.monthlyBudget ?? 0 : undefined })
       setError('')
       toast.success('企业设置已保存到数据库，对其他登录成员立即生效')
     } catch (reason) {
@@ -70,9 +71,9 @@ export default function Settings() {
           <form onSubmit={save} className="mt-6 space-y-4">
             <Field label="企业法定名称"><Input disabled={!canEdit} value={form.companyName} onChange={(event) => setForm((current) => ({ ...current, companyName: event.target.value }))} className="h-11 bg-white" /></Field>
             <Field label="统一社会信用代码 / 纳税人识别号" hint="上传发票时自动比对该税号；18 位税号按 GB 32100 核对末位校验码，格式校验不等于税务验真。"><Input disabled={!canEdit} value={form.taxId} onChange={(event) => setForm((current) => ({ ...current, taxId: event.target.value.toUpperCase() }))} className="h-11 bg-white font-mono" />{form.taxId.trim() && (() => { const c = checkTaxIdDetailed(form.taxId); return <span className={`mt-1.5 block text-xs font-normal ${c.ok ? 'text-emerald-700' : 'text-rose-700'}`}>{c.message}</span> })()}</Field>
-            <Field label="月度费用预算（元）"><Input disabled={!canEdit} type="number" min="0" step="100" value={form.monthlyBudget} onChange={(event) => setForm((current) => ({ ...current, monthlyBudget: Number(event.target.value) }))} className="h-11 bg-white font-mono" /></Field>
+            {canViewBudget && <Field label="月度费用预算（元）"><Input disabled={!canEdit} type="number" min="0" step="100" value={form.monthlyBudget ?? 0} onChange={(event) => setForm((current) => ({ ...current, monthlyBudget: Number(event.target.value) }))} className="h-11 bg-white font-mono" /></Field>}
             <div className="flex min-h-14 items-center justify-between gap-4 rounded-xl bg-[#f5f7f6] px-4"><div><div className="text-sm font-medium text-ink">待办提醒</div><div className="mt-1 text-xs text-muted-foreground">显示待审批、待打款和抬头异常</div></div><Switch aria-label="开启待办提醒" disabled={!canEdit} checked={form.reminderEnabled} onCheckedChange={(checked) => setForm((current) => ({ ...current, reminderEnabled: checked }))} /></div>
-            {!canEdit && <p className="text-xs text-muted-foreground">企业抬头与预算由财务、BOSS 或 admin 修改；你当前为只读查看。</p>}
+            {!canEdit && <p className="text-xs text-muted-foreground">企业抬头由财务、BOSS 或 admin 维护；预算仅财务与 BOSS 可见。</p>}
             {error && <p role="alert" className="rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-800">{error}</p>}
             {canEdit && <Button type="submit" disabled={saving} className="h-11"><Check />{saving ? '保存中…' : '保存企业设置'}</Button>}
           </form>
@@ -99,7 +100,7 @@ export default function Settings() {
 
         <section className="rounded-2xl border border-border bg-[#fcfdfc] p-5 md:p-6"><h2 className="font-display text-lg font-semibold text-ink">产品迭代路线</h2><p className="mt-1 text-xs text-muted-foreground">先把票据与报销闭环跑顺，再扩展协同和经营能力</p><div className="mt-6 space-y-6">{phases.map((phase, index) => <div key={phase.title} className="relative grid gap-4 sm:grid-cols-[160px_1fr]"><div><div className="text-sm font-semibold text-primary">{phase.title}</div><div className="mt-1 text-xs text-muted-foreground">{phase.subtitle}</div></div><ul className="space-y-2.5">{phase.items.map((item) => <li key={item} className="flex gap-2.5 text-sm leading-6 text-muted-foreground"><span className={`mt-2 size-1.5 shrink-0 rounded-full ${index === 0 ? 'bg-primary' : index === 1 ? 'bg-[#d0835e]' : 'bg-[#8b9a91]'}`} />{item}</li>)}</ul></div>)}</div></section>
 
-        <section className="rounded-2xl border border-[#e4d4c9] bg-[#fbf7f4] p-5 md:p-6"><h2 className="font-display text-lg font-semibold text-ink">上线前必须确认</h2><div className="mt-4 grid gap-4 text-sm leading-6 text-muted-foreground sm:grid-cols-2"><p><strong className="block text-ink">财务口径</strong>明确支出按发生日还是入账日统计、员工垫付与公司付款如何区分、报销驳回后如何重提。</p><p><strong className="block text-ink">合规边界</strong>OCR 只做信息提取；税务验真、电子档案保存期限和凭证接口需由财务确认并另行接入。</p><p><strong className="block text-ink">安全要求</strong>HTTPS 传输加密、最小权限、附件访问日志、离职账号回收、备份恢复演练。</p><p><strong className="block text-ink">预算参考</strong>当前月度预算 {money(settings.monthlyBudget)}。正式上云前先根据 10 人月度票据量估算 OCR 与存储成本。</p></div></section>
+        <section className="rounded-2xl border border-[#e4d4c9] bg-[#fbf7f4] p-5 md:p-6"><h2 className="font-display text-lg font-semibold text-ink">上线前必须确认</h2><div className="mt-4 grid gap-4 text-sm leading-6 text-muted-foreground sm:grid-cols-2"><p><strong className="block text-ink">财务口径</strong>明确支出按发生日还是入账日统计、员工垫付与公司付款如何区分、报销驳回后如何重提。</p><p><strong className="block text-ink">合规边界</strong>OCR 只做信息提取；税务验真、电子档案保存期限和凭证接口需由财务确认并另行接入。</p><p><strong className="block text-ink">安全要求</strong>HTTPS 传输加密、最小权限、附件访问日志、离职账号回收、备份恢复演练。</p><p><strong className="block text-ink">成本参考</strong>{canViewBudget ? `当前月度预算 ${money(settings.monthlyBudget ?? 0)}。` : ''}正式上云前先根据 10 人月度票据量估算 OCR 与存储成本。</p></div></section>
       </div>
     </div>
   </>

@@ -16,7 +16,7 @@ interface ProjectRow {
 
 export default function Projects() {
   const { user } = useAuth()
-  const canEdit = Boolean(user && ['finance', 'boss', 'admin'].includes(user.role))
+  const canEdit = Boolean(user && ['finance', 'boss'].includes(user.role))
   const [items, setItems] = useState<ProjectRow[]>([])
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editing, setEditing] = useState<ProjectRow | null>(null)

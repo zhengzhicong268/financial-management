@@ -22,7 +22,11 @@ export class ProjectsController {
   constructor(private readonly projects: ProjectsService) {}
 
   @Get()
+  @Roles('finance', 'boss')
   list(@CurrentAuth() auth: AuthContext) { return this.projects.list(auth) }
+
+  @Get('options')
+  listOptions(@CurrentAuth() auth: AuthContext) { return this.projects.listOptions(auth) }
 
   @Post()
   @Roles('finance', 'boss')

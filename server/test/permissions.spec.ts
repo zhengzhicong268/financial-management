@@ -6,6 +6,7 @@ import {
   canManageAccountTarget,
   canRegisterOfflinePayment,
   canViewAccount,
+  canViewCompanyBudget,
   expenseOwnerScope,
   manageableRolesFor,
   type RoleActor,
@@ -45,6 +46,14 @@ describe('服务端角色权限与数据范围', () => {
     expect(canAccessInvoice(actor('employee'), { companyId: 'c-1', createdById: 'u-2', expenseOwnerIds: [] })).toBe(false)
     expect(canAccessInvoice(actor('employee'), { companyId: 'c-1', createdById: 'u-2', expenseOwnerIds: ['u-1'] })).toBe(true)
     expect(canAccessInvoice(actor('boss'), { companyId: 'c-2', createdById: 'u-1', expenseOwnerIds: ['u-1'] })).toBe(false)
+  })
+
+  it('预算仅向财务和 BOSS 开放，普通员工、人事和运维 admin 不可见', () => {
+    expect(canViewCompanyBudget(actor('finance'))).toBe(true)
+    expect(canViewCompanyBudget(actor('boss'))).toBe(true)
+    expect(canViewCompanyBudget(actor('employee'))).toBe(false)
+    expect(canViewCompanyBudget(actor('hr'))).toBe(false)
+    expect(canViewCompanyBudget(actor('admin'))).toBe(false)
   })
 
   it('当前无银行 API：允许财务/BOSS 审批，但只有财务登记线下打款，admin 两者都不能直接执行', () => {

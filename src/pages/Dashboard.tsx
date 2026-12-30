@@ -16,6 +16,8 @@ export default function Dashboard() {
   const { expenses, reimbursements, settings } = useFinance()
   const { user } = useAuth()
   const isAdmin = user?.role === 'admin'
+  const canViewBudget = Boolean(user && ['finance', 'boss'].includes(user.role))
+  const monthlyBudget = settings.monthlyBudget ?? 0
   const [month, setMonth] = useState(currentMonth())
   const [uploadOpen, setUploadOpen] = useState(false)
   const [expenseOpen, setExpenseOpen] = useState(false)
@@ -26,7 +28,7 @@ export default function Dashboard() {
   const submitted = monthlyReimbursements.reduce((sum, item) => sum + reimbursementAmount(item, expenses), 0)
   const paid = monthlyReimbursements.filter((item) => item.status === '已报销').reduce((sum, item) => sum + reimbursementAmount(item, expenses), 0)
   const pending = reimbursements.filter((item) => ['审批中', '待打款'].includes(item.status))
-  const budgetRatio = settings.monthlyBudget ? Math.min(spent / settings.monthlyBudget * 100, 100) : 0
+  const budgetRatio = monthlyBudget ? Math.min(spent / monthlyBudget * 100, 100) : 0
 
   const trend = useMemo(() => {
     const [year, mon] = month.split('-').map(Number)
@@ -51,9 +53,11 @@ export default function Dashboard() {
         <div className="border-b border-white/10 p-6 md:p-8 lg:border-b-0 lg:border-r">
           <div className="flex items-center gap-2 text-sm text-[#b8d1c2]"><WalletCards className="size-4" />本月费用支出</div>
           <div className="mt-4 font-mono text-4xl font-semibold tracking-[-0.04em] md:text-[2.75rem]">{money(spent)}</div>
-          <div className="mt-7 flex items-center justify-between text-xs text-[#b8d1c2]"><span>月度预算 {money(settings.monthlyBudget)}</span><span className="font-mono">{settings.monthlyBudget ? Math.round(spent / settings.monthlyBudget * 100) : 0}%</span></div>
-          <div className="mt-2 h-2 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-[#a8d5b9] transition-[width]" style={{ width: `${budgetRatio}%` }} /></div>
-          <p className="mt-3 text-xs leading-5 text-[#b8d1c2]">{spent > settings.monthlyBudget ? '本月支出已超出预算，请检查大额费用。' : `距离预算上限还可支出 ${money(Math.max(settings.monthlyBudget - spent, 0))}`}</p>
+          {canViewBudget ? <>
+            <div className="mt-7 flex items-center justify-between text-xs text-[#b8d1c2]"><span>月度预算 {money(monthlyBudget)}</span><span className="font-mono">{monthlyBudget ? Math.round(spent / monthlyBudget * 100) : 0}%</span></div>
+            <div className="mt-2 h-2 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-[#a8d5b9] transition-[width]" style={{ width: `${budgetRatio}%` }} /></div>
+            <p className="mt-3 text-xs leading-5 text-[#b8d1c2]">{spent > monthlyBudget ? '本月支出已超出预算，请检查大额费用。' : `距离预算上限还可支出 ${money(Math.max(monthlyBudget - spent, 0))}`}</p>
+          </> : <p className="mt-7 text-xs leading-5 text-[#b8d1c2]">仅展示你当前权限可见的费用记录，共 {monthlyExpenses.length} 笔。</p>}
         </div>
         <div className="grid sm:grid-cols-3">
           <div className="border-b border-white/10 p-6 sm:border-b-0 sm:border-r md:p-7"><div className="text-sm text-[#b8d1c2]">本月申请报销</div><div className="mt-4 font-mono text-2xl font-semibold">{money(submitted)}</div><div className="mt-3 flex items-center gap-1.5 text-xs text-[#b8d1c2]"><ReceiptText className="size-3.5" />{monthlyReimbursements.length} 张报销单</div></div>

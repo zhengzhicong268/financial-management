@@ -9,7 +9,7 @@ import { Prisma, type ReimbursementStatus } from '@prisma/client'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { PrismaService } from '../../prisma/prisma.service'
 import type { AuthContext } from '../../common/auth.types'
-import { canAccessExpense, canAccessInvoice, canCreateBusinessRecords } from '../../common/permissions'
+import { canAccessExpense, canAccessInvoice, canCreateBusinessRecords, canViewCompanyBudget } from '../../common/permissions'
 import { toJsonValue } from '../../common/json'
 import { serializeAttachmentMeta } from '../attachments/attachments.service'
 import { assertProjectBudgetAllowed } from '../projects/projects.service'
@@ -250,15 +250,19 @@ export class LedgerService {
     if (!rows.length) throw new NotFoundException({ code: 'REIMBURSEMENT_NOT_FOUND', message: '报销单不存在' })
   }
 
-  async getSettings(auth: AuthContext) {
-    const company = await this.prisma.company.findUniqueOrThrow({ where: { id: auth.companyId } })
+  private settingsResponse(auth: AuthContext, company: { name: string; taxId: string | null; monthlyBudgetCents: bigint; reminderEnabled: boolean }) {
     return {
       companyName: company.name,
       taxId: company.taxId || '',
-      monthlyBudget: centsToYuan(company.monthlyBudgetCents),
+      ...(canViewCompanyBudget(auth) ? { monthlyBudget: centsToYuan(company.monthlyBudgetCents) } : {}),
       reimburserName: auth.name,
       reminderEnabled: company.reminderEnabled,
     }
+  }
+
+  async getSettings(auth: AuthContext) {
+    const company = await this.prisma.company.findUniqueOrThrow({ where: { id: auth.companyId } })
+    return this.settingsResponse(auth, company)
   }
 
   async updateSettings(auth: AuthContext, input: UpdateSettingsInput, requestId?: string) {
@@ -268,23 +272,12 @@ export class LedgerService {
       data: {
         name: input.companyName,
         taxId: input.taxId ? input.taxId.toUpperCase() : null,
-        monthlyBudgetCents: yuanToCents(input.monthlyBudget),
+        ...(canViewCompanyBudget(auth) && input.monthlyBudget !== undefined ? { monthlyBudgetCents: yuanToCents(input.monthlyBudget) } : {}),
         reminderEnabled: input.reminderEnabled,
       },
     })
-    await this.audit(this.prisma, auth, 'company.settings.update', 'Company', company.id, before, {
-      companyName: company.name,
-      taxId: company.taxId || '',
-      monthlyBudget: centsToYuan(company.monthlyBudgetCents),
-      reminderEnabled: company.reminderEnabled,
-    }, requestId)
-    return {
-      companyName: company.name,
-      taxId: company.taxId || '',
-      monthlyBudget: centsToYuan(company.monthlyBudgetCents),
-      reimburserName: auth.name,
-      reminderEnabled: company.reminderEnabled,
-    }
+    await this.audit(this.prisma, auth, 'company.settings.update', 'Company', company.id, before, this.settingsResponse(auth, company), requestId)
+    return this.settingsResponse(auth, company)
   }
 
   private async validateAttachmentIds(db: DbOrTx, auth: AuthContext, attachmentIds: string[]) {

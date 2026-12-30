@@ -30,8 +30,8 @@ function ExpenseDialogContent({ open, onOpenChange, invoice, expense, onSaved }:
     date: invoice?.date || new Date().toISOString().slice(0, 10), title: invoice?.notes || '', amount: invoice ? String(invoice.amount) : '',
     category: invoice?.category || '其他', paymentMethod: '员工垫付', vendor: invoice?.sellerName || '', invoiceId: invoice?.id || '', projectId: '', notes: '',
   })
-  const [projects, setProjects] = useState<Array<{ id: string; name: string; spent: number; budget: number; hardBlock: boolean }>>([])
-  useEffect(() => { apiRequest<Array<{ id: string; name: string; spent: number; budget: number; hardBlock: boolean }>>('/projects').then(setProjects).catch(() => {}) }, [])
+  const [projects, setProjects] = useState<Array<{ id: string; name: string; department: string }>>([])
+  useEffect(() => { apiRequest<Array<{ id: string; name: string; department: string }>>('/projects/options').then(setProjects).catch(() => {}) }, [])
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
@@ -72,7 +72,7 @@ function ExpenseDialogContent({ open, onOpenChange, invoice, expense, onSaved }:
           <Field label="费用类别"><select value={form.category} onChange={(event) => set('category', event.target.value)} className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">{categories.map((category) => <option key={category}>{category}</option>)}</select></Field>
           <Field label="支付方式"><select value={form.paymentMethod} onChange={(event) => set('paymentMethod', event.target.value)} className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">{paymentMethods.map((method) => <option key={method}>{method}</option>)}</select></Field>
           <Field label="商家 / 收款方"><Input value={form.vendor} onChange={(event) => set('vendor', event.target.value)} className="h-11" /></Field>
-          <Field label="归属项目（选填）"><select aria-label="归属项目" value={form.projectId} onChange={(event) => set('projectId', event.target.value)} className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"><option value="">不归属项目</option>{projects.map((item) => <option key={item.id} value={item.id}>{item.name}{item.budget > 0 ? '（预算 ¥' + item.budget.toFixed(0) + ' · 已用 ¥' + item.spent.toFixed(0) + '）' : ''}</option>)}</select></Field>
+          <Field label="归属项目（选填）"><select aria-label="归属项目" value={form.projectId} onChange={(event) => set('projectId', event.target.value)} className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"><option value="">不归属项目</option>{projects.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
           <Field label="关联发票"><select value={form.invoiceId} onChange={(event) => { const selected = invoices.find((item) => item.id === event.target.value); setForm((current) => ({ ...current, invoiceId: event.target.value, vendor: selected?.sellerName || current.vendor, category: selected?.category || current.category })) }} className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"><option value="">不关联发票</option>{invoices.map((item) => <option key={item.id} value={item.id}>{item.sellerName} · {item.number.slice(-6)}</option>)}</select></Field>
           <div className="sm:col-span-2"><Field label="备注"><textarea value={form.notes} onChange={(event) => set('notes', event.target.value)} rows={3} className="w-full rounded-md border border-input bg-background p-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring" placeholder="补充项目、成本中心或其他说明" /></Field></div>
         </div>

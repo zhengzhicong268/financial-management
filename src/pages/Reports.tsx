@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { PageHeader } from '@/components/shared'
 import { Button } from '@/components/ui/button'
 import { useFinance } from '@/hooks/useFinanceData'
+import { useAuth } from '@/hooks/useAuth'
 import { categories, currentMonth, downloadCsv, money, monthLabel, reimbursementAmount } from '@/lib/finance'
 
 const colors = ['#176344', '#d0835e', '#6a8d9c', '#9c8b62', '#65746c', '#a1b6a9', '#b77676', '#8794a1']
@@ -17,6 +18,9 @@ function previousMonth(month: string) {
 
 export default function Reports() {
   const { invoices, expenses, reimbursements, settings } = useFinance()
+  const { user } = useAuth()
+  const canViewBudget = Boolean(user && ['finance', 'boss'].includes(user.role))
+  const monthlyBudget = settings.monthlyBudget ?? 0
   const [month, setMonth] = useState(currentMonth())
   const previous = previousMonth(month)
   const monthly = expenses.filter((item) => item.date.startsWith(month))
@@ -62,7 +66,7 @@ export default function Reports() {
       <div className="border-b border-border p-5 sm:border-r xl:border-b-0"><div className="text-xs text-muted-foreground">{monthLabel(month)}支出</div><div className="mt-2 font-mono text-2xl font-semibold text-ink">{money(total)}</div><div className={`mt-2 flex items-center gap-1 text-xs ${change > 0 ? 'text-rose-700' : 'text-primary'}`}>{change >= 0 ? <ArrowUpRight className="size-3.5" /> : <ArrowDownRight className="size-3.5" />}较上月 {Math.abs(change).toFixed(1)}%</div></div>
       <div className="border-b border-border p-5 xl:border-b-0 xl:border-r"><div className="text-xs text-muted-foreground">本月报销申请</div><div className="mt-2 font-mono text-2xl font-semibold text-ink">{money(submitted)}</div><div className="mt-2 text-xs text-muted-foreground">{monthlyReimbursements.length} 张报销单</div></div>
       <div className="border-b border-border p-5 sm:border-b-0 sm:border-r"><div className="text-xs text-muted-foreground">本月已登记打款</div><div className="mt-2 font-mono text-2xl font-semibold text-ink">{money(paid)}</div><div className="mt-2 text-xs text-muted-foreground">申请金额付款登记率 {submitted ? Math.round(paid / submitted * 100) : 0}%</div></div>
-      <div className="p-5"><div className="text-xs text-muted-foreground">费用发票关联率</div><div className="mt-2 font-mono text-2xl font-semibold text-ink">{invoiceCoverage.toFixed(0)}%</div><div className="mt-2 text-xs text-muted-foreground">月度预算使用 {settings.monthlyBudget ? Math.round(total / settings.monthlyBudget * 100) : 0}%</div></div>
+      <div className="p-5"><div className="text-xs text-muted-foreground">费用发票关联率</div><div className="mt-2 font-mono text-2xl font-semibold text-ink">{invoiceCoverage.toFixed(0)}%</div><div className="mt-2 text-xs text-muted-foreground">{canViewBudget ? `月度预算使用 ${monthlyBudget ? Math.round(total / monthlyBudget * 100) : 0}%` : `本月共 ${monthly.length} 笔费用记录`}</div></div>
     </section>
 
     <div className="mt-6 grid gap-6 xl:grid-cols-[1.45fr_1fr]">
@@ -75,7 +79,7 @@ export default function Reports() {
       <section className="rounded-2xl border border-border bg-[#fcfdfc] p-5 md:p-6"><div className="flex items-center gap-2"><Lightbulb className="size-5 text-[#b87550]" /><h2 className="font-display text-lg font-semibold text-ink">本月财务提示</h2></div><div className="mt-5 space-y-4 text-sm leading-6">
         <div className="flex gap-3"><ReceiptText className="mt-1 size-4 shrink-0 text-primary" /><p className="text-muted-foreground">{categoryData[0] ? <><strong className="font-medium text-ink">{categoryData[0].name}</strong>是本月最大支出类别，共 {money(categoryData[0].amount)}，占 {Math.round(categoryData[0].amount / total * 100)}%。</> : '本月还没有足够数据生成类别建议。'}</p></div>
         <div className="flex gap-3"><FileWarning className="mt-1 size-4 shrink-0 text-[#b87550]" /><p className="text-muted-foreground">{monthly.filter((item) => !item.invoiceId).length ? <>有 <strong className="font-medium text-ink">{monthly.filter((item) => !item.invoiceId).length} 笔</strong>费用尚未关联发票，建议报销前补齐或备注原因。</> : '本月费用均已关联发票，票据完整度良好。'}</p></div>
-        <div className="flex gap-3"><ArrowUpRight className="mt-1 size-4 shrink-0 text-primary" /><p className="text-muted-foreground">{total > settings.monthlyBudget ? <>本月已超预算 {money(total - settings.monthlyBudget)}，建议复核非固定支出。</> : <>本月预算剩余 {money(Math.max(settings.monthlyBudget - total, 0))}，可在设置中调整预算。</>}</p></div>
+        <div className="flex gap-3"><ArrowUpRight className="mt-1 size-4 shrink-0 text-primary" /><p className="text-muted-foreground">{canViewBudget ? (total > monthlyBudget ? <>本月已超预算 {money(total - monthlyBudget)}，建议复核非固定支出。</> : <>本月预算剩余 {money(Math.max(monthlyBudget - total, 0))}，可在设置中调整预算。</>) : <>本月共记录 {monthly.length} 笔费用，其中 {monthly.filter((item) => !item.invoiceId).length} 笔尚未关联发票。</>}</p></div>
       </div></section>
     </div>
   </>
