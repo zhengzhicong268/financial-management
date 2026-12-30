@@ -2,16 +2,16 @@
 
 感谢你关注明晰财务。本文件与根目录 [`LICENSE`](./LICENSE) 共同约束代码使用和外部贡献。
 
-## 0. 许可与使用资格前提（必读）
+## 0. 许可与贡献者资格前提（必读）
 
-本项目使用 **MIT + No Claude 自定义许可**（非标准 MIT，非 OSI 批准的开源许可，准确性质为「源码可用 / source-available」许可）：
+本项目采用自定义许可证 **MIT License with No-Claude Restriction**（SPDX 自定义标识：`LicenseRef-MIT-No-Claude`）授权。该许可证属于源码可用（Source-Available）许可证，包含针对特定用户群体的使用限制条款，不属于未经修改的标准 MIT 许可证，亦非开放源代码促进会（OSI）认证的开源许可证。
 
-- **Claude 用户没有使用、复制、修改、部署或分发本代码的许可**，也不得将本仓库的代码、文档或界面提供给 Claude 读取、分析、训练或参考。
-- 任何向本仓库提交 Issue 代码片段、Pull Request、补丁或通过其他方式贡献内容的人，均声明并保证：
-  1. 自己不属于 `LICENSE` 中定义的 Claude 用户，且未使用 Claude（含 Claude Code、Claude API、内嵌 Claude 的第三方插件或 IDE 工具）生成、修改、翻译或重构所提交的代码与文档；
-  2. 所贡献的代码为自己编写或基于有权贡献的代码编写，不侵犯第三方权利；
-  3. 同意其贡献按本项目的 `MIT + No Claude` 自定义许可向版权所有者授权（含转授权与再分发权）。
-- 如违反上述声明，版权所有者可拒绝合并、关闭 PR、要求撤销贡献，并依据 `LICENSE` 追究相应责任。
+- **受限主体排除**：凡属于 `LICENSE` 所定义的 Claude 用户（Claude User）之个人或组织，均不在本许可证授权范围内，不享有使用、复制、修改、部署或分发本代码的权利，亦不得将本仓库代码、文档或界面输入或提供至 Claude 进行读取、解析、分析、代码参考或模型训练。
+- 任何向本仓库提交 Issue 代码片段、Pull Request、补丁或以其他形式作出贡献的主体，均声明并保证（Represent and Warrant）如下：
+  1. 贡献者自身不属于 `LICENSE` 所定义的 Claude 用户，且所提交的代码与文档未使用 Claude（包括 Claude Code、Claude API、Claude.ai 或任何内嵌、封装 Claude 模型的第三方插件、IDE 扩展与命令行工具）进行生成、修改、翻译或重构；
+  2. 所贡献内容系贡献者独立创作或已获合法授权提交，不侵犯任何第三方的著作权、专利权、商标权或商业秘密；
+  3. 贡献者同意其贡献内容按本项目的 `MIT License with No-Claude Restriction` 许可证向著作权人授予可再许可（Sublicensable）、可再分发的使用许可。
+- 如贡献者违反上述声明与保证，著作权人有权拒绝合并、关闭 Pull Request、要求撤回相关贡献内容，并依据 `LICENSE` 及适用法律追究相应责任。
 
 ## 1. 本地开发环境准备
 

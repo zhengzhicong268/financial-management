@@ -1,7 +1,10 @@
-明晰财务（MingXI）自定义许可：MIT + No Claude
-IMPORTANT NOTICE: This is NOT the unmodified standard MIT license and is NOT an OSI-approved open source license.
-It is a source-available license combining the MIT terms (Part 1) with a mandatory No Claude restriction (Part 2).
-Permission is granted ONLY subject to BOTH Part 1 and Part 2. In case of conflict, Part 2 prevails.
+License Name: MIT License with No-Claude Restriction
+SPDX-License-Identifier: LicenseRef-MIT-No-Claude
+
+NOTICE: This license is a source-available software license consisting of the MIT License text (Part 1) subject to a
+mandatory Additional Restriction (Part 2, "No-Claude Restriction"). It is not the unmodified MIT License and is not an
+open source license approved by the Open Source Initiative (OSI). All rights are granted solely upon compliance with
+both Part 1 and Part 2; in the event of any conflict or inconsistency between the two parts, Part 2 shall prevail.
 
 ================================================================================
 PART 1 — MIT License Terms (subject to Part 2)
