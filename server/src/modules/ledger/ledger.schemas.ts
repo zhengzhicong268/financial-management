@@ -13,6 +13,7 @@ const taxAmount = z.number().finite().min(0, '税额不能小于 0').max(100_000
 export const invoiceSourceSchema = z.enum(['PDF文字层', '图片OCR', 'XML解析', '手工录入', '演示数据'])
 
 export const createInvoiceSchema = z.object({
+  direction: z.enum(['INBOUND', 'OUTBOUND']).default('INBOUND'),
   number: z.string().trim().regex(/^\d{8}$|^\d{20}$/, '发票号码应为 8 位或 20 位数字'),
   code: z.string().trim().max(20).default(''),
   date: dateSchema,
@@ -44,6 +45,7 @@ export const createExpenseSchema = z.object({
   paymentMethod: z.string().trim().min(1).max(40).default('员工垫付'),
   vendor: z.string().max(200).default(''),
   invoiceId: z.string().uuid().nullable().optional(),
+  projectId: z.string().uuid().nullable().optional(),
   notes: z.string().max(2000).default(''),
   ownerUserId: z.string().uuid().optional(),
 })

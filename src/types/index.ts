@@ -35,6 +35,7 @@ export interface InvoiceAttachmentMeta {
 
 export interface Invoice {
   id: string
+  direction?: 'INBOUND' | 'OUTBOUND'
   number: string
   code: string
   date: string
@@ -66,6 +67,8 @@ export interface Expense {
   paymentMethod: string
   vendor: string
   invoiceId?: string
+  projectId?: string
+  requestId?: string
   reimbursementId?: string
   ownerUserId?: string
   ownerName?: string

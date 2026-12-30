@@ -15,6 +15,11 @@ import { AccountRequestsModule } from './modules/account-requests/account-reques
 import { CompaniesModule } from './modules/companies/companies.module'
 import { BackupModule } from './modules/backup/backup.module'
 import { ReimbursementToolsModule } from './modules/reimbursement-tools/reimbursement-tools.module'
+import { ProjectsModule } from './modules/projects/projects.module'
+import { CashFlowModule } from './modules/cashflow/cashflow.module'
+import { RequestsModule } from './modules/requests/requests.module'
+import { NotificationsModule } from './modules/notifications/notifications.module'
+import { PayrollModule } from './modules/payroll/payroll.module'
 
 @Module({
   imports: [
@@ -29,6 +34,11 @@ import { ReimbursementToolsModule } from './modules/reimbursement-tools/reimburs
     CompaniesModule,
     BackupModule,
     ReimbursementToolsModule,
+    ProjectsModule,
+    CashFlowModule,
+    RequestsModule,
+    NotificationsModule,
+    PayrollModule,
     HealthModule,
   ],
   providers: [

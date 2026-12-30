@@ -160,6 +160,7 @@ model Invoice {
   amountCents      BigInt
   taxAmountCents   BigInt        @default(0)
   currency         String        @default("CNY")
+  direction        String        @default("INBOUND")
   category         String        @default("其他")
   notes            String        @default("")
   fileName         String        @default("")
@@ -232,6 +233,8 @@ model Expense {
   vendor        String          @default("")
   notes         String          @default("")
   invoiceId     String?         @db.Uuid
+  projectId     String?         @db.Uuid
+  requestId     String?         @db.Uuid
   version       Int             @default(1)
   deletedAt     DateTime?
   createdAt     DateTime        @default(now())
@@ -417,4 +420,162 @@ model AccountRequest {
 
   @@index([companyId, status, createdAt])
   @@map("account_requests")
+}
+
+
+model Project {
+  id          String   @id @default(uuid()) @db.Uuid
+  companyId   String   @db.Uuid
+  name        String
+  department  String   @default("")
+  budgetCents BigInt   @default(0)
+  warnPct     Int      @default(80)
+  hardBlock   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([companyId, name])
+  @@map("projects")
+}
+
+model BusinessRequest {
+  id               String    @id @default(uuid()) @db.Uuid
+  companyId        String    @db.Uuid
+  code             String
+  type             String
+  title            String
+  reason           String    @default("")
+  amountCents      BigInt
+  plannedDate      DateTime? @db.Date
+  status           String    @default("PENDING")
+  applicantUserId  String    @db.Uuid
+  applicantName    String
+  reviewedById     String?   @db.Uuid
+  reviewedAt       DateTime?
+  reviewNote       String    @default("")
+  settledAt        DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@unique([companyId, code])
+  @@index([companyId, status])
+  @@index([companyId, applicantUserId])
+  @@map("business_requests")
+}
+
+model CashFlowEntry {
+  id           String    @id @default(uuid()) @db.Uuid
+  companyId    String    @db.Uuid
+  direction    String
+  amountCents  BigInt
+  entryDate    DateTime  @db.Date
+  category     String
+  title        String
+  counterparty String    @default("")
+  notes        String    @default("")
+  sourceType   String    @default("MANUAL")
+  sourceId     String?
+  createdById  String    @db.Uuid
+  deletedAt    DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@unique([companyId, sourceType, sourceId])
+  @@index([companyId, entryDate])
+  @@map("cash_flow_entries")
+}
+
+model Notification {
+  id              String    @id @default(uuid()) @db.Uuid
+  companyId       String    @db.Uuid
+  recipientUserId String    @db.Uuid
+  title           String
+  body            String    @default("")
+  link            String    @default("")
+  readAt          DateTime?
+  createdAt       DateTime  @default(now())
+
+  @@index([recipientUserId, readAt, createdAt])
+  @@map("notifications")
+}
+
+model Feedback {
+  id              String    @id @default(uuid()) @db.Uuid
+  companyId       String    @db.Uuid
+  submitterUserId String    @db.Uuid
+  submitterName   String
+  content         String
+  pagePath        String    @default("")
+  status          String    @default("OPEN")
+  reply           String    @default("")
+  repliedById     String?   @db.Uuid
+  repliedAt       DateTime?
+  createdAt       DateTime  @default(now())
+
+  @@index([companyId, createdAt])
+  @@map("feedback")
+}
+
+model PayrollConfig {
+  companyId                 String @id @db.Uuid
+  pensionRateBp             Int    @default(800)
+  medicalRateBp             Int    @default(200)
+  medicalFixedCents         Int    @default(1000)
+  unemploymentRateBp        Int    @default(50)
+  housingFundRateBp         Int    @default(1000)
+  companyHousingFundRateBp  Int    @default(1000)
+  updatedAt                 DateTime @updatedAt
+
+  @@map("payroll_configs")
+}
+
+model EmployeeSalaryProfile {
+  id                      String   @id @default(uuid()) @db.Uuid
+  companyId               String   @db.Uuid
+  userId                  String   @db.Uuid
+  employeeType            String   @default("REGULAR")
+  baseSalaryCents         BigInt   @default(0)
+  socialBaseCents         BigInt   @default(0)
+  housingBaseCents        BigInt   @default(0)
+  extraDeductionCents     BigInt   @default(0)
+  otherDeductionCents     BigInt   @default(0)
+  notes                   String   @default("")
+  updatedAt               DateTime @updatedAt
+  createdAt               DateTime @default(now())
+
+  @@unique([companyId, userId])
+  @@map("employee_salary_profiles")
+}
+
+model PayrollRecord {
+  id                        String    @id @default(uuid()) @db.Uuid
+  companyId                 String    @db.Uuid
+  userId                    String    @db.Uuid
+  employeeNameSnapshot      String
+  period                    String
+  employeeType              String
+  grossCents                BigInt
+  pensionCents              BigInt    @default(0)
+  medicalCents              BigInt    @default(0)
+  unemploymentCents         BigInt    @default(0)
+  socialInsuranceCents      BigInt    @default(0)
+  housingFundCents          BigInt    @default(0)
+  extraDeductionCents       BigInt    @default(0)
+  otherDeductionCents       BigInt    @default(0)
+  cumulativeIncomeCents     BigInt    @default(0)
+  cumulativeDeductionCents  BigInt    @default(0)
+  taxableIncomeCents        BigInt    @default(0)
+  taxCents                  BigInt    @default(0)
+  netCents                  BigInt    @default(0)
+  companyHousingFundCents   BigInt    @default(0)
+  status                    String    @default("DRAFT")
+  paymentDate               DateTime? @db.Date
+  paidAt                    DateTime?
+  createdById               String    @db.Uuid
+  createdAt                 DateTime  @default(now())
+  updatedAt                 DateTime  @updatedAt
+
+  @@unique([companyId, userId, period])
+  @@index([companyId, period, status])
+  @@map("payroll_records")
 }

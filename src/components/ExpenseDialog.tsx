@@ -1,10 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Field } from '@/components/shared'
 import { useFinance } from '@/hooks/useFinanceData'
+import { apiRequest } from '@/lib/api'
 import { categories, paymentMethods } from '@/lib/finance'
 import type { Expense, Invoice } from '@/types'
 
@@ -24,11 +25,13 @@ function ExpenseDialogContent({ open, onOpenChange, invoice, expense, onSaved }:
   const { invoices, addExpense, updateExpense } = useFinance()
   const [form, setForm] = useState(() => expense ? {
     date: expense.date, title: expense.title, amount: String(expense.amount), category: expense.category,
-    paymentMethod: expense.paymentMethod, vendor: expense.vendor, invoiceId: expense.invoiceId || '', notes: expense.notes,
+    paymentMethod: expense.paymentMethod, vendor: expense.vendor, invoiceId: expense.invoiceId || '', projectId: expense.projectId || '', notes: expense.notes,
   } : {
     date: invoice?.date || new Date().toISOString().slice(0, 10), title: invoice?.notes || '', amount: invoice ? String(invoice.amount) : '',
-    category: invoice?.category || '其他', paymentMethod: '员工垫付', vendor: invoice?.sellerName || '', invoiceId: invoice?.id || '', notes: '',
+    category: invoice?.category || '其他', paymentMethod: '员工垫付', vendor: invoice?.sellerName || '', invoiceId: invoice?.id || '', projectId: '', notes: '',
   })
+  const [projects, setProjects] = useState<Array<{ id: string; name: string; spent: number; budget: number; hardBlock: boolean }>>([])
+  useEffect(() => { apiRequest<Array<{ id: string; name: string; spent: number; budget: number; hardBlock: boolean }>>('/projects').then(setProjects).catch(() => {}) }, [])
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
@@ -38,7 +41,7 @@ function ExpenseDialogContent({ open, onOpenChange, invoice, expense, onSaved }:
     if (!form.title.trim()) return setError('请填写费用用途')
     if (!form.date) return setError('请选择费用日期')
     if (!form.amount || Number(form.amount) <= 0) return setError('费用金额必须大于 0')
-    const input = { ...form, title: form.title.trim(), vendor: form.vendor.trim(), amount: Number(form.amount), invoiceId: form.invoiceId || undefined }
+    const input = { ...form, title: form.title.trim(), vendor: form.vendor.trim(), amount: Number(form.amount), invoiceId: form.invoiceId || undefined, projectId: form.projectId || undefined }
     setSubmitting(true)
     try {
       if (expense) {
@@ -69,6 +72,7 @@ function ExpenseDialogContent({ open, onOpenChange, invoice, expense, onSaved }:
           <Field label="费用类别"><select value={form.category} onChange={(event) => set('category', event.target.value)} className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">{categories.map((category) => <option key={category}>{category}</option>)}</select></Field>
           <Field label="支付方式"><select value={form.paymentMethod} onChange={(event) => set('paymentMethod', event.target.value)} className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">{paymentMethods.map((method) => <option key={method}>{method}</option>)}</select></Field>
           <Field label="商家 / 收款方"><Input value={form.vendor} onChange={(event) => set('vendor', event.target.value)} className="h-11" /></Field>
+          <Field label="归属项目（选填）"><select aria-label="归属项目" value={form.projectId} onChange={(event) => set('projectId', event.target.value)} className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"><option value="">不归属项目</option>{projects.map((item) => <option key={item.id} value={item.id}>{item.name}{item.budget > 0 ? '（预算 ¥' + item.budget.toFixed(0) + ' · 已用 ¥' + item.spent.toFixed(0) + '）' : ''}</option>)}</select></Field>
           <Field label="关联发票"><select value={form.invoiceId} onChange={(event) => { const selected = invoices.find((item) => item.id === event.target.value); setForm((current) => ({ ...current, invoiceId: event.target.value, vendor: selected?.sellerName || current.vendor, category: selected?.category || current.category })) }} className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"><option value="">不关联发票</option>{invoices.map((item) => <option key={item.id} value={item.id}>{item.sellerName} · {item.number.slice(-6)}</option>)}</select></Field>
           <div className="sm:col-span-2"><Field label="备注"><textarea value={form.notes} onChange={(event) => set('notes', event.target.value)} rows={3} className="w-full rounded-md border border-input bg-background p-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring" placeholder="补充项目、成本中心或其他说明" /></Field></div>
         </div>

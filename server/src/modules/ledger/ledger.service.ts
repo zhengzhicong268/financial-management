@@ -12,6 +12,7 @@ import type { AuthContext } from '../../common/auth.types'
 import { canAccessExpense, canAccessInvoice, canCreateBusinessRecords } from '../../common/permissions'
 import { toJsonValue } from '../../common/json'
 import { serializeAttachmentMeta } from '../attachments/attachments.service'
+import { assertProjectBudgetAllowed } from '../projects/projects.service'
 import {
   centsToYuan,
   dateOnlyString,
@@ -92,6 +93,7 @@ function serializeInvoice(invoice: InvoiceWithLinks, creatorName = '') {
     sellerName: invoice.sellerName,
     sellerTaxId: invoice.sellerTaxId,
     amount: centsToYuan(invoice.amountCents),
+    direction: invoice.direction || 'INBOUND',
     taxAmount: centsToYuan(invoice.taxAmountCents),
     category: invoice.category,
     status: derived.status,
@@ -118,6 +120,8 @@ function serializeExpense(expense: ExpenseWithItems, ownerName = '') {
     paymentMethod: expense.paymentMethod,
     vendor: expense.vendor,
     ...(expense.invoiceId ? { invoiceId: expense.invoiceId } : {}),
+    ...(expense.projectId ? { projectId: expense.projectId } : {}),
+    ...(expense.requestId ? { requestId: expense.requestId } : {}),
     ...(reimbursementId ? { reimbursementId } : {}),
     notes: expense.notes,
     ownerUserId: expense.ownerUserId,
@@ -328,6 +332,7 @@ export class LedgerService {
           invoiceCode: code,
           invoiceDate: dateToUtcMidnight(input.date),
           invoiceType: input.type,
+          direction: input.direction,
           buyerName: input.buyerName,
           buyerTaxId: input.buyerTaxId.toUpperCase(),
           sellerName: input.sellerName,
@@ -380,6 +385,7 @@ export class LedgerService {
         ...(input.code !== undefined ? { invoiceCode: nextCode } : {}),
         ...(input.date !== undefined ? { invoiceDate: dateToUtcMidnight(input.date) } : {}),
         ...(input.type !== undefined ? { invoiceType: input.type } : {}),
+        ...(input.direction !== undefined ? { direction: input.direction } : {}),
         ...(input.buyerName !== undefined ? { buyerName: input.buyerName } : {}),
         ...(input.buyerTaxId !== undefined ? { buyerTaxId: input.buyerTaxId.toUpperCase() } : {}),
         ...(input.sellerName !== undefined ? { sellerName: input.sellerName } : {}),
@@ -448,6 +454,7 @@ export class LedgerService {
     }
     await this.assertInvoiceLinkAllowed(this.prisma, auth, input.invoiceId)
     const created = await this.prisma.$transaction(async (tx) => {
+      await assertProjectBudgetAllowed(tx, auth.companyId, input.projectId, yuanToCents(input.amount))
       const row = await tx.expense.create({
         data: {
           companyId: auth.companyId,
@@ -461,6 +468,7 @@ export class LedgerService {
           vendor: input.vendor,
           notes: input.notes,
           invoiceId: input.invoiceId || null,
+          projectId: input.projectId || null,
         },
         include: expenseInclude,
       })
@@ -482,6 +490,7 @@ export class LedgerService {
       throw new ConflictException({ code: 'EXPENSE_IN_REIMBURSEMENT', message: '费用已加入报销单，请先驳回或删除对应报销单后再修改' })
     }
     if (input.invoiceId !== undefined) await this.assertInvoiceLinkAllowed(this.prisma, auth, input.invoiceId)
+    await assertProjectBudgetAllowed(this.prisma, auth.companyId, input.projectId !== undefined ? input.projectId : current.projectId, input.amount !== undefined ? yuanToCents(input.amount) : current.amountCents, current.id)
     const updated = await this.prisma.expense.update({
       where: { id },
       data: {
@@ -493,6 +502,7 @@ export class LedgerService {
         ...(input.vendor !== undefined ? { vendor: input.vendor } : {}),
         ...(input.notes !== undefined ? { notes: input.notes } : {}),
         ...(input.invoiceId !== undefined ? { invoiceId: input.invoiceId || null } : {}),
+        ...(input.projectId !== undefined ? { projectId: input.projectId || null } : {}),
         version: { increment: 1 },
       },
       include: expenseInclude,
@@ -649,6 +659,12 @@ export class LedgerService {
         data: { reimbursementId: r.id, fromStatus: plan.from, toStatus: plan.to, actorUserId: auth.userId, note: plan.note, requestId: requestId || null },
       })
       await this.audit(tx, auth, `reimbursement.${plan.kind}`, 'Reimbursement', r.id, { status: r.status }, { status: next.status, totalAmountCents: totalAmountCents.toString() }, requestId)
+      if (plan.kind === 'submit') {
+        const approvers = await tx.membership.findMany({ where: { companyId: auth.companyId, status: 'ACTIVE', role: { in: ['FINANCE', 'BOSS'] }, userId: { not: auth.userId } }, select: { userId: true } })
+        if (approvers.length) await tx.notification.createMany({ data: approvers.map((a) => ({ companyId: auth.companyId, recipientUserId: a.userId, title: `新报销单待审批：${r.title}`, body: `${r.claimantNameSnapshot} 提交，金额 ¥${(Number(totalAmountCents) / 100).toFixed(2)}`, link: '/reimbursements' })) })
+      } else if (plan.kind === 'approve') {
+        await tx.notification.create({ data: { companyId: auth.companyId, recipientUserId: r.applicantUserId, title: `报销审批已通过：${r.title}`, body: `${auth.name} 已通过审批，等待财务线下打款（¥${(Number(totalAmountCents) / 100).toFixed(2)}）`, link: '/reimbursements' } })
+      }
       return next
     })
     return (await this.serializeManyReimbursements(this.prisma, [row]))[0]
@@ -674,6 +690,7 @@ export class LedgerService {
         data: { reimbursementId: r.id, fromStatus: r.status, toStatus: 'REJECTED', actorUserId: auth.userId, note: `驳回补资料：${reason}`, requestId: requestId || null },
       })
       await this.audit(tx, auth, 'reimbursement.reject', 'Reimbursement', r.id, { status: r.status }, { status: 'REJECTED', reason }, requestId)
+      await tx.notification.create({ data: { companyId: auth.companyId, recipientUserId: r.applicantUserId, title: `报销单被驳回：${r.title}`, body: `${auth.name} 驳回原因：${reason}`, link: '/reimbursements' } })
       return next
     })
     return (await this.serializeManyReimbursements(this.prisma, [row]))[0]
@@ -711,6 +728,17 @@ export class LedgerService {
         await tx.reimbursementStatusHistory.create({
           data: { reimbursementId: r.id, fromStatus: 'PENDING_PAYMENT', toStatus: 'REIMBURSED', actorUserId: auth.userId, note: `${auth.name} 登记线下已打款（${input.paymentMethod}${refText}）`, requestId: requestId || null },
         })
+        await tx.cashFlowEntry.upsert({
+          where: { companyId_sourceType_sourceId: { companyId: auth.companyId, sourceType: 'REIMBURSEMENT', sourceId: r.id } },
+          create: {
+            companyId: auth.companyId, direction: 'EXPENSE', amountCents: r.totalAmountCents, entryDate: dateToUtcMidnight(input.paymentDate),
+            category: '报销支出', title: `报销打款：${r.title}`, counterparty: r.claimantNameSnapshot,
+            notes: input.transactionReference ? `流水号：${input.transactionReference}` : '',
+            sourceType: 'REIMBURSEMENT', sourceId: r.id, createdById: auth.userId,
+          },
+          update: { deletedAt: null, amountCents: r.totalAmountCents, entryDate: dateToUtcMidnight(input.paymentDate), notes: input.transactionReference ? `流水号：${input.transactionReference}` : '' },
+        })
+        await tx.notification.create({ data: { companyId: auth.companyId, recipientUserId: r.applicantUserId, title: `报销款已打款：${r.title}`, body: `${auth.name} 已登记线下打款 ¥${(Number(r.totalAmountCents) / 100).toFixed(2)}（${input.paymentMethod}）`, link: '/reimbursements' } })
         await this.audit(tx, auth, 'reimbursement.payment.register', 'Reimbursement', r.id, { status: r.status }, { status: 'REIMBURSED', paymentRegistrationId: payment.id, amountCents: r.totalAmountCents.toString(), transactionReference: input.transactionReference }, requestId)
         return next
       })

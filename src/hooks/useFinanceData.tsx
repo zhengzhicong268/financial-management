@@ -43,6 +43,7 @@ const FinanceContext = createContext<FinanceContextValue | null>(null)
 function toInvoicePayload(input: Partial<Invoice>) {
   const payload: Record<string, unknown> = {}
   if (input.number !== undefined) payload.number = input.number
+  if (input.direction !== undefined) payload.direction = input.direction
   if (input.code !== undefined) payload.code = input.code
   if (input.date !== undefined) payload.date = input.date
   if (input.type !== undefined) payload.type = input.type
@@ -77,6 +78,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     if (seq === seqRef.current) {
       setData({ settings, invoices, expenses, reimbursements })
       setLoadedForUserId(targetUserId)
+      window.dispatchEvent(new CustomEvent('mingxi:refresh-notifications'))
     }
   }, [])
 
@@ -127,7 +129,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     method: 'POST',
     body: {
       date: input.date, title: input.title, amount: Number(input.amount), category: input.category,
-      paymentMethod: input.paymentMethod, vendor: input.vendor || '', invoiceId: input.invoiceId || null, notes: input.notes || '',
+      paymentMethod: input.paymentMethod, vendor: input.vendor || '', invoiceId: input.invoiceId || null, projectId: input.projectId || null, notes: input.notes || '',
     },
   })) as Promise<Expense>, [runAndRefresh])
 
@@ -141,6 +143,7 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     if (updates.vendor !== undefined) body.vendor = updates.vendor
     if (updates.notes !== undefined) body.notes = updates.notes
     if (updates.invoiceId !== undefined) body.invoiceId = updates.invoiceId || null
+    if (updates.projectId !== undefined) body.projectId = updates.projectId || null
     await runAndRefresh(() => apiRequest(`/expenses/${id}`, { method: 'PATCH', body }))
   }, [runAndRefresh])
 

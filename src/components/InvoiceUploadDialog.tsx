@@ -28,6 +28,7 @@ export default function InvoiceUploadDialog({ open, onOpenChange }: Props) {
   const [previewUrl, setPreviewUrl] = useState('')
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [createExpense, setCreateExpense] = useState(true)
+  const [direction, setDirection] = useState<'INBOUND' | 'OUTBOUND'>('INBOUND')
   const [dragging, setDragging] = useState(false)
   const [showRawText, setShowRawText] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -39,6 +40,7 @@ export default function InvoiceUploadDialog({ open, onOpenChange }: Props) {
       setError('')
       setLoading(false)
       setShowRawText(false)
+      setDirection('INBOUND')
       if (previewUrl) URL.revokeObjectURL(previewUrl)
       setPreviewUrl('')
       setSelectedFile(null)
@@ -129,6 +131,7 @@ export default function InvoiceUploadDialog({ open, onOpenChange }: Props) {
       }
       const result = await addInvoice({
         ...draft,
+        direction,
         number: draft.number.trim(), code: draft.code.trim(), sellerName: draft.sellerName.trim(), buyerName: draft.buyerName.trim(),
         buyerTaxId: normalizeTaxId(draft.buyerTaxId), sellerTaxId: normalizeTaxId(draft.sellerTaxId), amount: Number(draft.amount),
         taxAmount: Number(draft.taxAmount || 0), notes: draft.notes.trim(), rawText: draft.rawText,
@@ -194,7 +197,8 @@ export default function InvoiceUploadDialog({ open, onOpenChange }: Props) {
               <Field label="开票日期"><Input required type="date" value={draft.date} onChange={(event) => setField('date', event.target.value)} className="h-11" /></Field>
               <Field label="发票类型"><select value={draft.type} onChange={(event) => setField('type', event.target.value)} className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"><option>电子发票（普通发票）</option><option>电子发票（增值税专用发票）</option><option>航空运输电子客票行程单</option><option>铁路电子客票</option><option>出租车发票</option><option>其他发票</option></select></Field>
               <Field label="购买方名称"><Input required value={draft.buyerName} onChange={(event) => setField('buyerName', event.target.value)} className="h-11" /></Field>
-              <Field label="购买方税号"><Input value={draft.buyerTaxId} onChange={(event) => setField('buyerTaxId', event.target.value.toUpperCase())} className="h-11 font-mono" />{draft.buyerTaxId.trim().length >= 15 && (() => { const c = checkTaxIdDetailed(draft.buyerTaxId); return <span className={'mt-1 block text-xs font-normal ' + (c.ok ? 'text-emerald-700' : 'text-rose-700')}>{c.ok ? '✓ 税号校验位正确' : '⚠ ' + c.message}</span> })()}</Field>
+              <Field label="发票方向"><select aria-label="发票方向" value={direction} onChange={(event) => setDirection(event.target.value as 'INBOUND' | 'OUTBOUND')} className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm"><option value="INBOUND">进项发票（收到供应商的票）</option><option value="OUTBOUND">销项发票（开给客户的票）</option></select></Field>
+            <Field label="购买方税号"><Input value={draft.buyerTaxId} onChange={(event) => setField('buyerTaxId', event.target.value.toUpperCase())} className="h-11 font-mono" />{draft.buyerTaxId.trim().length >= 15 && (() => { const c = checkTaxIdDetailed(draft.buyerTaxId); return <span className={'mt-1 block text-xs font-normal ' + (c.ok ? 'text-emerald-700' : 'text-rose-700')}>{c.ok ? '✓ 税号校验位正确' : '⚠ ' + c.message}</span> })()}</Field>
               <Field label="销售方名称"><Input required value={draft.sellerName} onChange={(event) => setField('sellerName', event.target.value)} className="h-11" /></Field>
               <Field label="销售方税号"><Input value={draft.sellerTaxId} onChange={(event) => setField('sellerTaxId', event.target.value.toUpperCase())} className="h-11 font-mono" />{draft.sellerTaxId.trim().length >= 15 && (() => { const c = checkTaxIdDetailed(draft.sellerTaxId); return <span className={'mt-1 block text-xs font-normal ' + (c.ok ? 'text-emerald-700' : 'text-rose-700')}>{c.ok ? '✓ 税号校验位正确' : '⚠ ' + c.message}</span> })()}</Field>
               <Field label="价税合计（元）"><Input required type="number" min="0.01" step="0.01" value={draft.amount} onChange={(event) => setField('amount', event.target.value)} className="h-11 font-mono" /></Field>

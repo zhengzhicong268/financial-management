@@ -16,6 +16,10 @@ const Repairs = lazy(() => import('@/pages/Repairs'))
 const Reports = lazy(() => import('@/pages/Reports'))
 const Settings = lazy(() => import('@/pages/Settings'))
 const Tools = lazy(() => import('@/pages/Tools'))
+const Projects = lazy(() => import('@/pages/Projects'))
+const Requests = lazy(() => import('@/pages/Requests'))
+const Cashflow = lazy(() => import('@/pages/Cashflow'))
+const Payroll = lazy(() => import('@/pages/Payroll'))
 
 function AppRoutes() {
   const { user, loading, canViewReimbursementStats, canManageAccounts } = useAuth()
@@ -36,6 +40,10 @@ function AppRoutes() {
           <Route path="/repairs" element={canViewRepairs ? <Repairs /> : <Navigate to="/" replace />} />
           <Route path="/reports" element={<Reports />} />
           <Route path="/tools" element={<Tools />} />
+          <Route path="/projects" element={canViewRepairs ? <Projects /> : <Navigate to="/" replace />} />
+          <Route path="/requests" element={<Requests />} />
+          <Route path="/cashflow" element={canViewRepairs ? <Cashflow /> : <Navigate to="/" replace />} />
+          <Route path="/payroll" element={<Payroll />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>

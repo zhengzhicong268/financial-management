@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router'
-import { Bell, Building2, ChartColumnIncreasing, ChevronDown, ChevronRight, CircleDollarSign, FileCog, FileText, KeyRound, LayoutDashboard, LogOut, Menu, ReceiptText, Search, Settings2, UserPlus, UserRound, UsersRound, WalletCards, Wrench, X } from 'lucide-react'
+import { Banknote, Bell, Building2, ChartColumnIncreasing, ChevronDown, ChevronRight, CircleDollarSign, FileCog, FileText, FolderKanban, KeyRound, Landmark, LayoutDashboard, LogOut, Menu, MessageSquarePlus, ReceiptText, Search, Settings2, UserPlus, UserRound, UsersRound, Wallet, WalletCards, Wrench, X } from 'lucide-react'
 import { BrandMark } from '@/components/shared'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -9,6 +9,7 @@ import { useImeInput } from '@/hooks/useImeInput'
 import { useAuth } from '@/hooks/useAuth'
 import { apiRequest } from '@/lib/api'
 import ChangePasswordDialog from '@/components/ChangePasswordDialog'
+import FeedbackDialog from '@/components/FeedbackDialog'
 import { cn, } from '@/lib/utils'
 import { money, monthLabel, currentMonth } from '@/lib/finance'
 
@@ -18,6 +19,10 @@ const navigation = [
   { to: '/expenses', label: '费用记录', icon: WalletCards },
   { to: '/reimbursements', label: '报销管理', icon: ReceiptText },
   { to: '/reimbursement-stats', label: '报销统计', icon: ChartColumnIncreasing, managerOnly: true },
+  { to: '/projects', label: '项目预算', icon: FolderKanban, companyOnly: true },
+  { to: '/requests', label: '申请与借款', icon: Wallet },
+  { to: '/cashflow', label: '收支台账', icon: Landmark, companyOnly: true },
+  { to: '/payroll', label: '薪酬核算', icon: Banknote, payrollNav: true },
   { to: '/reports', label: '报表分析', icon: CircleDollarSign },
   { to: '/accounts', label: '账号管理', icon: UsersRound, managementOnly: true },
   { to: '/repairs', label: '数据修正', icon: FileCog, repairOnly: true },
@@ -29,7 +34,8 @@ export default function AppShell() {
   const { invoices, expenses, reimbursements, settings } = useFinance()
   const { user, roleLabel, logout, canViewReimbursementStats, canManageAccounts } = useAuth()
   const canViewRepairs = Boolean(user && ['admin', 'finance', 'boss'].includes(user.role))
-  const navItems = navigation.filter((item) => (!item.managerOnly || canViewReimbursementStats) && (!item.managementOnly || canManageAccounts) && (!('repairOnly' in item && item.repairOnly) || canViewRepairs))
+  const isCompanyViewer = Boolean(user && ['finance', 'boss', 'admin'].includes(user.role))
+  const navItems = navigation.filter((item) => (!item.managerOnly || canViewReimbursementStats) && (!item.managementOnly || canManageAccounts) && (!('repairOnly' in item && item.repairOnly) || canViewRepairs) && (!('companyOnly' in item && item.companyOnly) || isCompanyViewer)).map((item) => ('payrollNav' in item && item.payrollNav && user?.role !== 'finance' && user?.role !== 'boss' ? { ...item, label: '个人工资核算' } : item))
   const [mobileOpen, setMobileOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [noticesOpen, setNoticesOpen] = useState(false)
@@ -39,6 +45,19 @@ export default function AppShell() {
   const navigate = useNavigate()
   const canReviewRequests = Boolean(user && ['hr', 'admin'].includes(user.role))
   const [pendingRequests, setPendingRequests] = useState<Array<{ id: string; username: string; name: string; note: string }>>([])
+  interface AppNotice { id: string; title: string; body: string; link: string; read: boolean }
+  const [appNotices, setAppNotices] = useState<{ unreadCount: number; items: AppNotice[] }>({ unreadCount: 0, items: [] })
+  const [feedbackOpen, setFeedbackOpen] = useState(false)
+  const loadAppNotices = useCallback(async () => {
+    try { setAppNotices(await apiRequest<{ unreadCount: number; items: AppNotice[] }>('/notifications')) } catch { /* 网络波动忽略 */ }
+  }, [])
+  useEffect(() => {
+    const kickoff = window.setTimeout(() => { void loadAppNotices() }, 0)
+    const listener = () => { void loadAppNotices() }
+    window.addEventListener('mingxi:refresh-notifications', listener)
+    const timer = window.setInterval(listener, 45000)
+    return () => { window.clearTimeout(kickoff); window.removeEventListener('mingxi:refresh-notifications', listener); window.clearInterval(timer) }
+  }, [loadAppNotices, user?.id])
 
   const loadPendingRequests = useCallback(async () => {
     if (!canReviewRequests) return
@@ -84,7 +103,8 @@ export default function AppShell() {
   const pending = reimbursements.filter((item) => ['审批中', '待打款'].includes(item.status))
   const issueCount = invoices.filter((item) => item.buyerTaxId && item.buyerTaxId !== settings.taxId).length
   // 财务预算/异常提醒受 reminderEnabled 控制；人事待审核账号申请属于人事岗位待办，独立计入角标
-  const noticeCount = (settings.reminderEnabled ? pending.length + issueCount : 0) + (canReviewRequests ? pendingRequests.length : 0)
+  const unreadAppNotices = appNotices.items.filter((item) => !item.read)
+  const noticeCount = (settings.reminderEnabled ? pending.length + issueCount : 0) + (canReviewRequests ? pendingRequests.length : 0) + unreadAppNotices.length
 
   const navContent = (
     <>
@@ -95,7 +115,7 @@ export default function AppShell() {
           <div className="mt-0.5 text-xs text-[#a9bbb1]">让每一笔费用清晰有据</div>
         </div>
       </div>
-      <nav className="mt-5 space-y-1 px-3" aria-label="主导航">
+      <nav className="mt-5 min-h-0 flex-1 space-y-1 overflow-y-auto px-3 pb-3" aria-label="主导航">
         {navItems.map(({ to, label, icon: Icon }) => (
           <NavLink key={to} to={to} end={to === '/'} onClick={() => setMobileOpen(false)} className={({ isActive }) => cn('group flex min-h-12 items-center gap-3 rounded-xl px-3.5 text-sm font-medium text-[#b7c7be] transition-colors hover:bg-white/5 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b7dfc5]', isActive && 'bg-white/10 text-white')}>
             <Icon className="size-[18px]" strokeWidth={1.8} />
@@ -104,7 +124,7 @@ export default function AppShell() {
           </NavLink>
         ))}
       </nav>
-      <div className="mt-auto px-5 pb-6">
+      <div className="mt-auto shrink-0 px-5 pb-6 pt-2">
         <div className="rounded-xl border border-white/10 bg-white/[0.04] p-4">
           <div className="flex items-center gap-2 text-xs font-medium text-[#d9e7de]"><Building2 className="size-4" />{settings.companyName}</div>
           <div className="mt-2 break-all font-mono text-xs tracking-wide text-[#91a89b]">{settings.taxId}</div>
@@ -136,7 +156,7 @@ export default function AppShell() {
               <span className="flex items-center gap-2"><Search className="size-4" /><span className="hidden md:inline">搜索发票、费用或报销</span></span>
               <kbd className="hidden rounded border border-border bg-[#f5f7f6] px-1.5 py-0.5 font-sans text-xs text-muted-foreground md:inline">Ctrl K</kbd>
             </button>
-            <button type="button" onClick={() => { void loadPendingRequests(); setNoticesOpen(true) }} aria-label={`待办提醒 ${noticeCount} 条`} className="relative flex size-11 cursor-pointer items-center justify-center rounded-lg text-ink hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <button type="button" onClick={() => { void loadPendingRequests(); void loadAppNotices(); setNoticesOpen(true) }} aria-label={`待办提醒 ${noticeCount} 条`} className="relative flex size-11 cursor-pointer items-center justify-center rounded-lg text-ink hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
               <Bell className="size-[19px]" />
               {noticeCount > 0 && <span className="absolute right-1.5 top-1.5 flex min-w-4 items-center justify-center rounded-full bg-[#d67c57] px-1 text-[10px] font-semibold leading-4 text-white">{noticeCount > 99 ? '99+' : noticeCount}</span>}
             </button>
@@ -153,6 +173,7 @@ export default function AppShell() {
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={() => navigate('/settings')} className="min-h-11 cursor-pointer"><UserRound />个人与企业设置</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setPasswordOpen(true)} className="min-h-11 cursor-pointer"><KeyRound />修改密码</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setFeedbackOpen(true)} className="min-h-11 cursor-pointer"><MessageSquarePlus />意见与问题反馈</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => { void logout().finally(() => navigate('/login', { replace: true })) }} className="min-h-11 cursor-pointer text-rose-700 focus:text-rose-700"><LogOut />退出登录</DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -180,6 +201,16 @@ export default function AppShell() {
         <DialogContent className="sm:max-w-md">
           <DialogHeader><DialogTitle className="font-display">待办与风险提醒</DialogTitle><DialogDescription>根据当前台账自动生成，不会替代人工复核。</DialogDescription></DialogHeader>
           <div className="space-y-2">
+            {unreadAppNotices.length > 0 && (
+              <div className="space-y-2 rounded-xl border border-[#c9dfd0] bg-[#f1f7f3] p-3" data-testid="app-notice-list">
+                <div className="flex items-center justify-between text-xs font-semibold text-primary"><span>业务消息通知（{unreadAppNotices.length} 条未读）</span><button type="button" className="underline" onClick={() => { void apiRequest('/notifications/read', { method: 'POST', body: {} }).then(() => loadAppNotices()) }}>全部标为已读</button></div>
+                {unreadAppNotices.map((n) => (
+                  <button type="button" key={n.id} onClick={() => { void apiRequest('/notifications/read', { method: 'POST', body: { ids: [n.id] } }).then(() => loadAppNotices()); if (n.link) navigate(n.link); setNoticesOpen(false) }} className="block w-full cursor-pointer rounded-lg bg-white p-3 text-left hover:bg-accent">
+                    <span className="block text-sm font-medium text-ink">{n.title}</span><span className="mt-1 block text-xs text-muted-foreground">{n.body || '点击查看详情'}</span>
+                  </button>
+                ))}
+              </div>
+            )}
             {canReviewRequests && pendingRequests.length > 0 && (
               <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50/60 p-3" data-testid="hr-request-notices">
                 <div className="text-xs font-semibold text-amber-900">人事待办 · 有 {pendingRequests.length} 条注册申请待审核</div>
@@ -198,6 +229,7 @@ export default function AppShell() {
         </DialogContent>
       </Dialog>
 
+      <FeedbackDialog open={feedbackOpen} onOpenChange={setFeedbackOpen} />
       {passwordOpen && <ChangePasswordDialog open={passwordOpen} onOpenChange={setPasswordOpen} />}
     </div>
   )

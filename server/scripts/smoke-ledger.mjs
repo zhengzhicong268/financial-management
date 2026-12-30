@@ -528,4 +528,116 @@ const empSelfImport = await uploadImport(smEmp1, empSelfImportBook)
 assert(empSelfImport.status === 201 && empSelfImport.json.createdCount === 1 && empSelfImport.json.failedCount === 1 && empSelfImport.json.results[1].message.includes('只能导入本人'), `员工导入权限保护失效：${empSelfImport.text}`)
 assert((await uploadImport(smEmp1, Buffer.from('not excel'), 'bad.xls')).status === 400, '非 .xlsx 导入文件未被拒绝')
 
+
+// 15. P1 模块 + 简易工资/个人工资核算：项目预算拦截、申请核销、进销项与现金流联动、通知反馈、累计预扣个税与权限隔离
+// 15a. 项目预算标签与超预算拦截
+assert((await smEmp1.call('POST', '/projects', { name: '越权建项目' })).status === 403, '普通员工可创建项目档案')
+const proj1 = await finance.call('POST', '/projects', { name: `P1展会项目-${suffix}`, budget: 1000, warnPct: 50, hardBlock: true })
+assert([200, 201].includes(proj1.status) && proj1.json.id, `创建项目失败：${proj1.text}`)
+const proj1Id = proj1.json.id
+assert((await smEmp1.call('POST', '/expenses', { date: '2026-12-29', title: `项目内费用-${suffix}`, amount: 600, category: '市场推广', paymentMethod: '员工垫付', projectId: proj1Id })).status === 201, '预算内费用未保存成功')
+const projList1 = await finance.call('GET', '/projects')
+assert(projList1.json.find((p) => p.id === proj1Id)?.spent === 600 && projList1.json.find((p) => p.id === proj1Id)?.warning === true, '项目归集成本与预警比例计算不对')
+const overProjExp = await smEmp1.call('POST', '/expenses', { date: '2026-12-29', title: `超预算应拦截-${suffix}`, amount: 500, category: '市场推广', paymentMethod: '员工垫付', projectId: proj1Id })
+assert(overProjExp.status === 409 && overProjExp.json.error?.code === 'PROJECT_BUDGET_EXCEEDED', `超预算硬拦截未生效：${overProjExp.text}`)
+
+// 15b. 事前申请/备用金审批与核销进度
+const reqA = await smEmp1.call('POST', '/requests', { type: 'LOAN', title: `出差备用金-${suffix}`, amount: 500, reason: '客户出差借款' })
+assert([200, 201].includes(reqA.status) && reqA.json.status === 'PENDING', `发起借款申请失败：${reqA.text}`)
+assert((await smEmp1.call('POST', `/requests/${reqA.json.id}/review`, { approved: true })).status === 403, '员工可审批自己的借款申请')
+// 对已通过申请重复审批返回 409 防并发重复处理
+const firstRevA = await finance.call('POST', `/requests/${reqA.json.id}/review`, { approved: true })
+assert([200, 201].includes(firstRevA.status) && firstRevA.json.status === 'APPROVED', `首次审批申请失败：${firstRevA.text}`)
+assert((await finance.call('POST', `/requests/${reqA.json.id}/review`, { approved: true })).status === 409, '重复审批同一申请未被拦截')
+const reqB = await smEmp1.call('POST', '/requests', { type: 'PURCHASE', title: `采购申请核销-${suffix}`, amount: 500 })
+const revB = await finance.call('POST', `/requests/${reqB.json.id}/review`, { approved: true, note: '预算内同意' })
+assert(revB.status === 200 && revB.json.status === 'APPROVED', `财务审批申请失败：${revB.text}`)
+const expForLink = await smEmp1.call('POST', '/expenses', { date: '2026-12-29', title: `借款核销费用-${suffix}`, amount: 300, category: '差旅交通', paymentMethod: '员工垫付' })
+// 用员工二的费用测试越权归属拦截（先由员工二自建一笔）
+const emp2OwnExp = await smEmp2.call('POST', '/expenses', { date: '2026-12-29', title: `员工二自留费用-${suffix}`, amount: 80, category: '其他', paymentMethod: '现金' })
+assert((await smEmp1.call('PATCH', `/requests/${reqB.json.id}/expenses`, { expenseIds: [emp2OwnExp.json.id] })).status === 400, '申请可关联非申请人本人费用')
+const linkOk = await smEmp1.call('PATCH', `/requests/${reqB.json.id}/expenses`, { expenseIds: [expForLink.json.id] })
+assert(linkOk.status === 200 && linkOk.json.linkedAmount === 300 && linkOk.json.progressPct === 60, `申请关联费用核销金额计算错误：${linkOk.text}`)
+const settleB = await smEmp1.call('POST', `/requests/${reqB.json.id}/settle`)
+assert([200, 201].includes(settleB.status) && settleB.json.status === 'SETTLED', `申请核销结清失败：${settleB.text}`)
+void reqA
+
+// 15c. 进项/销项方向与收支台账现金流自动入账
+const outInv = await smEmp1.call('POST', '/invoices', { number: `5${String(Math.floor(10000000 + Math.random() * 89999999))}`.slice(0, 8), direction: 'OUTBOUND', date: '2026-12-30', buyerName: '购买客户公司', sellerName: '明晰E2E测试有限公司', amount: 3000 })
+assert(outInv.status === 201 && outInv.json.invoice.direction === 'OUTBOUND', `销项发票保存方向失败：${outInv.text}`)
+assert((await smEmp1.call('GET', '/cashflow')).status === 403, '普通员工可查看公司现金流收支台账')
+const cf12 = await finance.call('GET', '/cashflow?month=2026-12')
+assert(cf12.status === 200 && cf12.json.summary.autoExpense > 0 && cf12.json.items.some((i) => i.sourceType === 'REIMBURSEMENT'), `报销打款未自动计入现金流支出：${JSON.stringify(cf12.json.summary)}`)
+const ridTitleItems = cf12.json.items.filter((i) => i.title === `报销打款：冒烟报销单-${suffix}`)
+assert(ridTitleItems.length === 1, `同一报销单打款/撤销重打后现金流重复入账：${ridTitleItems.length} 条`)
+const manualCf = await finance.call('POST', '/cashflow', { direction: 'INCOME', amount: 20000, entryDate: '2026-12-29', category: '客户回款', title: `回款测试-${suffix}` })
+assert([200, 201].includes(manualCf.status), '手工收入流水创建失败')
+const manualId = manualCf.json.id
+const autoEntryId = ridTitleItems[0].id
+assert((await finance.call('PATCH', `/cashflow/${autoEntryId}`, { amount: 1 })).status === 400, '自动入账流水可被手工篡改金额')
+assert((await finance.call('PATCH', `/cashflow/${manualId}`, { amount: 21000 })).status === 200, '手工流水金额修改失败')
+assert((await finance.call('DELETE', `/cashflow/${manualId}`)).status === 200, '手工流水删除失败')
+
+// 15d. 意见反馈回复闭环与站内通知隔离
+const fb = await smEmp1.call('POST', '/feedback', { content: '希望报销单支持导出备注列', pagePath: '/reimbursements' })
+assert([200, 201].includes(fb.status), '员工提交意见反馈失败')
+assert(!(await smEmp2.call('GET', '/feedback')).json.some((f) => f.id === fb.json.id), '员工二可看到员工一的私有反馈')
+const admFbList = (await admin.call('GET', '/feedback')).json
+assert(admFbList.some((f) => f.id === fb.json.id && f.canReply === true), 'admin 看不到公司反馈列表')
+const fbReply = await admin.call('POST', `/feedback/${fb.json.id}/reply`, { reply: '已记录，下个迭代支持' })
+assert(fbReply.status === 201 || fbReply.status === 200, `admin 回复反馈失败：${fbReply.text}`)
+const empNotices = await smEmp1.call('GET', '/notifications')
+assert(empNotices.status === 200 && empNotices.json.unreadCount > 0 && empNotices.json.items.some((n) => n.title.includes('问题反馈')), '员工未收到反馈回复与业务站内通知')
+assert((await smEmp2.call('GET', '/notifications')).json.items.every((n) => !n.title.includes('问题反馈') || n.id !== empNotices.json.items[0].id), '通知跨员工串号')
+assert((await smEmp1.call('POST', '/notifications/read', {})).json.unreadCount === 0, '全部标记已读后仍有未读角标')
+
+// 15e. 简易工资核算：角色隔离、累计预扣个税精确值、已发放写现金流、本人工资条隔离
+assert((await smEmp1.call('GET', '/payroll/profiles')).status === 403, '普通员工可查看全员薪资档案')
+assert((await admin.call('GET', '/payroll/profiles')).status === 403, 'admin 可查看全员薪资档案（薪资隐私应仅财务/BOSS）')
+assert((await bkHrClient.call('GET', '/payroll/records')).status === 403, '人事角色可查看工资发放记录')
+assert((await boss.call('GET', '/payroll/records')).status === 200, 'BOSS 应可查看工资核算记录')
+assert((await smEmp1.call('GET', '/payroll/rates')).status === 200, '员工个人工资测算无法获取比例参数')
+
+await finance.call('PUT', '/payroll/config', { pensionRateBp: 800, medicalRateBp: 200, medicalFixed: 10, unemploymentRateBp: 50, housingFundRateBp: 1000, companyHousingFundRateBp: 1000 })
+const emp1SalaryUserId = (await smEmp1.call('GET', '/auth/me')).json.user.id
+const profEmp1 = await finance.call('PUT', `/payroll/profiles/${emp1SalaryUserId}`, { employeeType: 'REGULAR', baseSalary: 15000, socialBase: 15000, housingBase: 15000, extraDeduction: 0 })
+assert(profEmp1.status === 200, `保存薪资档案失败：${profEmp1.text}`)
+
+const calcJan = await finance.call('POST', '/payroll/calculate', { period: '2026-01', userIds: [emp1SalaryUserId] })
+assert(calcJan.status === 200 || calcJan.status === 201, `月度工资核算失败：${calcJan.text}`)
+const janRec = calcJan.json.records.find((r) => r.userId === emp1SalaryUserId)
+assert(janRec && janRec.gross === 15000 && janRec.socialInsurance === 1585 && janRec.housingFund === 1500 && Math.abs(janRec.tax - 207.45) < 0.001 && Math.abs(janRec.net - 11707.55) < 0.001, `1 月工资累计预扣数值不正确：${JSON.stringify(janRec)}`)
+
+const emp1Payslips = await smEmp1.call('GET', '/payroll/my?year=2026')
+assert(emp1Payslips.json.some((r) => r.period === '2026-01' && Math.abs(r.tax - 207.45) < 0.001), '员工查看本人工资条失败')
+const emp2Payslips = await smEmp2.call('GET', '/payroll/my?year=2026')
+assert(!emp2Payslips.json.some((r) => r.userId === emp1SalaryUserId), '员工二查到了员工一的工资条')
+
+const paidJan = await finance.call('POST', `/payroll/${janRec.id}/status`, { action: 'PAID', paymentDate: '2026-01-28' })
+assert((paidJan.status === 200 || paidJan.status === 201) && paidJan.json.status === 'PAID', `标记工资已发放失败：${paidJan.text}`)
+const cfJan = await finance.call('GET', '/cashflow?month=2026-01')
+assert(cfJan.json.items.some((i) => i.sourceType === 'PAYROLL' && Math.abs(i.amount - janRec.net) < 0.001), '工资实发未自动计入现金流支出')
+const recalcPaidJan = await finance.call('POST', '/payroll/calculate', { period: '2026-01', userIds: [emp1SalaryUserId] })
+assert(recalcPaidJan.json.updatedCount === 0 && recalcPaidJan.json.skipped.length === 1, '已发放工资记录可被重复核算覆盖')
+
+const calcFeb = await finance.call('POST', '/payroll/calculate', { period: '2026-02', userIds: [emp1SalaryUserId] })
+const febRec = calcFeb.json.records[0]
+assert(febRec && febRec.cumulativeIncome === 30000 && Math.abs(febRec.tax - 207.45) < 0.001, `2 月累计预扣累计收入未累计：${JSON.stringify(febRec)}`)
+
+const undoJan = await finance.call('POST', `/payroll/${janRec.id}/status`, { action: 'UNDO_PAID' })
+assert(undoJan.json.status === 'DRAFT' && (await finance.call('GET', '/cashflow?month=2026-01')).json.items.every((i) => i.sourceType !== 'PAYROLL'), '撤销工资发放后现金流支出未同步移除')
+
+// 劳务报酬测试（员工二）
+const emp2SalaryUserId = (await smEmp2.call('GET', '/auth/me')).json.user.id
+await finance.call('PUT', `/payroll/profiles/${emp2SalaryUserId}`, { employeeType: 'LABOR', baseSalary: 10000 })
+const laborCalc = await finance.call('POST', '/payroll/calculate', { period: '2026-01', userIds: [emp2SalaryUserId] })
+const laborRec = laborCalc.json.records.find((r) => r.userId === emp2SalaryUserId)
+assert(laborRec && laborRec.tax === 1600 && laborRec.socialInsurance === 0 && laborRec.net === 8400, `劳务报酬预扣计算错误：${JSON.stringify(laborRec)}`)
+
+const payrollWbRes = await rawApi(finance, 'GET', '/payroll/export-workbook?period=2026-01')
+assert(payrollWbRes.status === 200, '导出工资发放与工资条 Excel 失败')
+const payrollWb = new ExcelJS.Workbook()
+await payrollWb.xlsx.load(Buffer.from(await payrollWbRes.arrayBuffer()))
+assert(payrollWb.worksheets.length === 2 && JSON.stringify(payrollWb.worksheets[1].getSheetValues()).includes('本月个税'), '工资导出 Excel 缺少工资条明细工作表')
+
 console.log(`API_LEDGER_SMOKE_PASS checks=${checks} company=${boot.json.company.name} invoice=${invoiceId} paidReimbursement=${rid}`)

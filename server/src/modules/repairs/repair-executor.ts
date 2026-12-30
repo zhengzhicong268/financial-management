@@ -226,6 +226,10 @@ export async function buildPlan(db: Db, repair: RepairCaseLike): Promise<PlanDra
           where: { id: repair.targetEntityId },
           data: { status: 'PENDING_PAYMENT', paymentRegisteredAt: null, version: { increment: 1 } },
         })
+        await tx.cashFlowEntry.updateMany({
+          where: { companyId: repair.companyId, sourceType: 'REIMBURSEMENT', sourceId: repair.targetEntityId },
+          data: { deletedAt: ctx.now },
+        })
         await tx.reimbursementStatusHistory.create({
           data: { reimbursementId: repair.targetEntityId, fromStatus: 'REIMBURSED', toStatus: 'PENDING_PAYMENT', actorUserId: ctx.actorUserId, note: `数据修正工单撤销打款登记：${reason}（工单 ${repair.id}）`, requestId: ctx.requestId || null },
         })
