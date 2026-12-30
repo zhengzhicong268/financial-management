@@ -12,11 +12,13 @@ const Expenses = lazy(() => import('@/pages/Expenses'))
 const Reimbursements = lazy(() => import('@/pages/Reimbursements'))
 const ReimbursementStats = lazy(() => import('@/pages/ReimbursementStats'))
 const AccountManagement = lazy(() => import('@/pages/AccountManagement'))
+const Repairs = lazy(() => import('@/pages/Repairs'))
 const Reports = lazy(() => import('@/pages/Reports'))
 const Settings = lazy(() => import('@/pages/Settings'))
 
 function AppRoutes() {
   const { user, loading, canViewReimbursementStats, canManageAccounts } = useAuth()
+  const canViewRepairs = Boolean(user && ['admin', 'finance', 'boss'].includes(user.role))
 
   return (
     <Suspense fallback={<div role="status" className="flex min-h-[100dvh] items-center justify-center bg-[#f5f7f6] text-sm text-muted-foreground">正在加载工作区…</div>}>
@@ -30,6 +32,7 @@ function AppRoutes() {
           <Route path="/reimbursements" element={<Reimbursements />} />
           <Route path="/reimbursement-stats" element={canViewReimbursementStats ? <ReimbursementStats /> : <Navigate to="/" replace />} />
           <Route path="/accounts" element={canManageAccounts ? <AccountManagement /> : <Navigate to="/" replace />} />
+          <Route path="/repairs" element={canViewRepairs ? <Repairs /> : <Navigate to="/" replace />} />
           <Route path="/reports" element={<Reports />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="*" element={<Navigate to="/" replace />} />

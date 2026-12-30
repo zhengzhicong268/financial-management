@@ -14,7 +14,7 @@
 - 会话/角色权限守卫；角色调整、重置密码或停用账号后撤销相关会话。
 - 分级账号列表、创建、修改与密码重置：`/api/v1/accounts`。
 - 服务端最后 admin 保护：公司行 `FOR UPDATE` 锁 + 事务内统计，避免并发停用绕过。
-- 数据修正工单：admin 创建，财务或 BOSS 复核；admin 不能自行复核通过。
+- 数据修正工单：admin 创建，财务或 BOSS 复核，复核通过后由财务/BOSS 调用事务执行器实际改账；admin 不能复核或直接执行改账。
 - PostgreSQL 完整初始业务 schema：发票、附件、费用、报销明细与快照、状态历史、线下打款登记、审计、幂等键和修正工单。
 - 第一阶段只支持正数发票/费用，SQL CHECK 约束禁止 `amountCents <= 0`。
 
@@ -29,14 +29,13 @@
 
 ### 尚未实现（不要误当成已完成）
 
-- 数据修正工单的**实际执行器**：当前只支持「创建工单」和「财务/BOSS 复核工单」，不会直接改任何发票、报销或付款记录；前端也尚未提供工单操作页面。
 - S3/MinIO 对象存储驱动、专业杀毒引擎扫描与短时签名外链（当前已实现服务器本地磁盘持久化、文件魔数/XML XXE 校验、SHA-256 去重与权限预览下载）、服务端 OCR Worker。
 - 公网 HTTPS 反向代理部署、分布式登录限流、消息通知与自动备份。
 
 ## 已确认的产品策略
 
 1. **员工数据隔离**：后端权限函数限制员工和人事只能查询归属自己的费用；发票范围按上传人或关联费用归属人计算。
-2. **admin 生产职责**：后端生产业务接口里，admin 不能调用审批或线下打款接口。数据错误或重复入账通过「admin 提修正工单 → 财务/BOSS 复核 → 后续专用修正执行器」处理。
+2. **admin 生产职责**：后端生产业务接口里，admin 不能调用审批或线下打款接口。数据错误或重复入账通过「admin 提修正工单 → 财务/BOSS 复核 → 财务/BOSS 预览并由专用事务执行器改账」处理。
 3. **不强制禁止自审批**：当前没有接入真实银联、银行或支付 API，打款只是线下登记，因此按你的产品决定，财务和 BOSS 的审批规则**不额外禁止自审批**。但后端始终保存操作人、状态历史与审计记录；未来接入真实资金 API 前必须重新评估职责分离。
 4. **负数发票暂不纳入**：数据库 SQL CHECK 约束与接口初版只接受正数发票金额。红字负数需后续单独设计，不允许用绕过校验的方式写入。
 
@@ -165,8 +164,12 @@ Cookie 会话使用 `SameSite=Lax`。跨域前端开发时 `CORS_ORIGIN` 必须�
 1. admin 通过 `POST /api/v1/data-repairs` 创建工单，类型包括重复发票、重复费用、费用归属错误、打款登记错误和其他账务异常。
 2. 工单必须写清 `targetEntityId`、原因和 `proposedChanges`，保存操作人与审计日志。
 3. 只有 `finance` 或 `boss` 角色可调用 `POST /data-repairs/:id/review` 复核；admin 角色本身调用会被拒绝。
-4. 复核通过后状态只是 `APPROVED`，**不会改变账务数据**。
-5. 后续实现专用执行器时必须：按工单类型白名单处理、事务内重新读取原数据、保存 `beforeSnapshot` 与 `afterSnapshot`、使用幂等键、写状态历史和审计日志，最后才更新为 `EXECUTED`。
+4. 复核通过后状态为 `APPROVED`（复核用 `updateMany` 条件原子更新防并发重复复核），此步仍**不改业务数据**。
+5. 专用执行器接口已实现：
+   - `GET /api/v1/data-repairs/:id/preview`（`admin/finance/boss`）：预演执行计划，返回 `summary/action/beforeSnapshot/afterPreview/blockers/executable`，不写业务表。
+   - `POST /api/v1/data-repairs/:id/execute`（仅 `finance/boss`）：在单个 PostgreSQL 事务内先锁工单行、校验状态必须为 `APPROVED`（重复执行 409 `REPAIR_ALREADY_EXECUTED`），再锁目标发票/费用/报销单行 `FOR UPDATE`，重新评估该类型的前置条件；任何阻断条件不满足抛 `REPAIR_PRECONDITION_FAILED` 整体回滚零写入。通过后按白名单执行 5 类改账（重复发票及可选联动费用软删、重复费用软删、费用归属人变更、费用字段白名单修改、撤销打款登记并回退待打款），写入 `AuditLog` 与状态历史，并把前后快照存入 `beforeSnapshot/afterSnapshot`，最后置 `EXECUTED` 及 `executedById/executedAt`。
+   - `POST /api/v1/data-repairs/:id/cancel`：取消仍处于待复核或已批准未执行状态的工单（不改业务数据）。
+   - 前端已提供「数据修正」页面（`/repairs`），支持下拉选择目标、参数预览、复核弹窗、执行前安全预览弹窗和已执行工单前后快照展开查看。
 
 这种设计使 admin 能协助处理重复入账与错误数据，又不会变成生产环境中的普通审批人或直接打款人。
 

@@ -25,6 +25,7 @@ class Client {
     const text = await response.text()
     let json = null
     try { json = text ? JSON.parse(text) : null } catch { /* non-json */ }
+    if (json && typeof json.csrfToken === 'string') this.csrf = json.csrfToken
     const setCookie = response.headers.getSetCookie?.() || []
     if (setCookie.length) this.cookie = setCookie.map((item) => item.split(';')[0]).join('; ')
     return { status: response.status, json, text }
@@ -182,12 +183,13 @@ assert((await anon.call('GET', `/attachments/${attId}`)).status === 401, '未登
 assert((await admin.call('GET', `/attachments/${attId}`)).status === 200, 'admin 只读核查附件失败')
 
 // 7. /auth/me 签发 CSRF token 并轮换哈希（支撑会话恢复与前端自动重试）
+const staleFinanceCsrf = finance.csrf
 const meRes = await finance.call('GET', '/auth/me')
 assert(meRes.status === 200 && typeof meRes.json.csrfToken === 'string' && meRes.json.csrfToken.length > 20, '/auth/me 未返回有效 csrfToken')
 const csrfCreate = (token) => finance.call('POST', '/expenses', { date: '2026-12-29', title: `CSRF令牌验证-${suffix}`, amount: 12.34, category: '其他', paymentMethod: '现金', vendor: '' }, { 'x-csrf-token': token })
 // 注意 Client.call 会自动覆盖同名 header：临时用匿名 fetch 验证旧 token 失效与新 token 有效
 const rawPost = (tok) => fetch(`${baseURL}/api/v1/expenses`, { method: 'POST', headers: { 'content-type': 'application/json', cookie: finance.cookie, 'x-csrf-token': tok }, body: JSON.stringify({ date: '2026-12-29', title: `CSRF令牌验证-${suffix}`, amount: 12.34, category: '其他', paymentMethod: '现金', vendor: '' }) })
-const oldAfterRotate = await rawPost(finance.csrf)
+const oldAfterRotate = await rawPost(staleFinanceCsrf)
 assert(oldAfterRotate.status === 403, '轮换 CSRF 后旧 token 未被拒绝')
 const withNewCsrf = await fetch(`${baseURL}/api/v1/expenses`, { method: 'POST', headers: { 'content-type': 'application/json', cookie: finance.cookie, 'x-csrf-token': meRes.json.csrfToken }, body: JSON.stringify({ date: '2026-12-29', title: `CSRF新令牌-${suffix}`, amount: 12.34, category: '其他', paymentMethod: '现金', vendor: '' }) })
 assert(withNewCsrf.status === 201, '使用 /auth/me 新签发的 csrfToken 提交失败')
@@ -308,5 +310,82 @@ assert(resetCodeRes.status === 201 && resetCodeRes.json.inviteCode !== newCompan
 assert((await guestClient.call('POST', '/account-requests', { username: `oldcodeuser${suffix}`, name: '旧码测试', password: 'Ab1234', inviteCode: newCompanyInvite })).status === 400, '重置后旧邀请码仍可提交申请')
 assert((await guestClient.call('POST', '/account-requests', { username: `newcodeuser${suffix}`, name: '新码测试', password: 'Ab1234', inviteCode: resetCodeRes.json.inviteCode })).status === 201, '重置后的新邀请码无法提交申请')
 assert((await newEmpClient.call('GET', '/auth/me')).status === 200, '邀请码重置影响了已绑定成员的会话')
+
+// 12. 数据修正工单 + 专用事务执行器：5 类改账、权限隔离、幂等、失败整体回滚
+const mkInvNo = () => `5${String(Math.floor(10000000 + Math.random() * 89999999))}`.slice(0, 8)
+const dupInvRes = await smEmp1.call('POST', '/invoices', { number: mkInvNo(), date: '2026-12-29', type: '电子发票（普通发票）', buyerName: '明晰E2E测试有限公司', sellerName: '重复修正目标商', amount: 45.6, taxAmount: 1.2 })
+assert(dupInvRes.status === 201, `创建待修正重复发票失败：${dupInvRes.text}`)
+const dupInvId = dupInvRes.json.invoice.id
+const dupExpRes = await smEmp1.call('POST', '/expenses', { date: '2026-12-29', title: `重复联动费用-${suffix}`, amount: 45.6, category: '其他', paymentMethod: '现金', vendor: '重复修正目标商', invoiceId: dupInvId })
+assert(dupExpRes.status === 201, '创建重复发票关联费用失败')
+const dupExpId = dupExpRes.json.id
+
+// 12a. DUPLICATE_INVOICE 全流程 + 权限与幂等
+const tInvCreate = await admin.call('POST', '/data-repairs', { type: 'DUPLICATE_INVOICE', targetEntityId: dupInvId, reason: '冒烟测试重复发票及联动费用需一并清理', proposedChanges: { softDeleteLinkedExpenses: true } })
+assert(tInvCreate.status === 201, `admin 创建重复发票修正工单失败：${tInvCreate.text}`)
+const tInvId = tInvCreate.json.id
+const notApprovedExec = await finance.call('POST', `/data-repairs/${tInvId}/execute`)
+assert(notApprovedExec.status === 409 && notApprovedExec.json.error?.code === 'REPAIR_NOT_APPROVED', `未复核工单竟可执行：${notApprovedExec.text}`)
+assert((await admin.call('POST', `/data-repairs/${tInvId}/review`, { approved: true })).status === 403, 'admin 可复核自己提交的工单')
+assert([200, 201].includes((await finance.call('POST', `/data-repairs/${tInvId}/review`, { approved: true, note: '财务核实为重复票' })).status), '财务复核通过工单失败')
+assert((await admin.call('POST', `/data-repairs/${tInvId}/execute`)).status === 403, 'admin 可直接执行事务改账')
+const previewInv = await finance.call('GET', `/data-repairs/${tInvId}/preview`)
+assert(previewInv.status === 200 && previewInv.json.executable === true && previewInv.json.blockers.length === 0, `可执行工单预览状态异常：${previewInv.text}`)
+const execInv = await finance.call('POST', `/data-repairs/${tInvId}/execute`)
+assert([200, 201].includes(execInv.status) && execInv.json.status === 'EXECUTED' && execInv.json.beforeSnapshot && execInv.json.afterSnapshot, `执行工单失败或未存快照：${execInv.text}`)
+assert((await finance.call('GET', '/invoices')).json.every((i) => i.id !== dupInvId), '执行后重复发票未软删除')
+assert((await smEmp1.call('GET', '/expenses')).json.every((e) => e.id !== dupExpId), '执行后关联重复费用未一并软删除')
+const reExec = await finance.call('POST', `/data-repairs/${tInvId}/execute`)
+assert(reExec.status === 409 && reExec.json.error?.code === 'REPAIR_ALREADY_EXECUTED', `已执行工单未被幂等拦截：${reExec.text}`)
+
+// 12b. DUPLICATE_EXPENSE 并发双执行只能成功一次
+const dupExpB = await smEmp1.call('POST', '/expenses', { date: '2026-12-29', title: `并发清理费用-${suffix}`, amount: 30, category: '其他', paymentMethod: '现金', vendor: '' })
+const tExpB = await admin.call('POST', '/data-repairs', { type: 'DUPLICATE_EXPENSE', targetEntityId: dupExpB.json.id, reason: '重复费用并发执行幂等校验', proposedChanges: {} })
+await boss.call('POST', `/data-repairs/${tExpB.json.id}/review`, { approved: true, note: 'BOSS复核同意' })
+const raceExec = await Promise.all([finance.call('POST', `/data-repairs/${tExpB.json.id}/execute`), boss.call('POST', `/data-repairs/${tExpB.json.id}/execute`)])
+assert(raceExec.filter((r) => [200, 201].includes(r.status)).length === 1 && raceExec.filter((r) => r.status === 409).length === 1, `同一工单并发执行未互斥：${raceExec.map((r) => r.status).join(',')}`)
+assert((await smEmp1.call('GET', '/expenses')).json.every((e) => e.id !== dupExpB.json.id), '并发执行后重复费用未删除')
+
+// 12c. 已入有效报销单的费用受保护：预览阻断、执行报错且事务零写入回滚
+const tProtected = await admin.call('POST', '/data-repairs', { type: 'DUPLICATE_EXPENSE', targetEntityId: expenseId, reason: '故意测试受保护报销中费用不可强删', proposedChanges: {} })
+await finance.call('POST', `/data-repairs/${tProtected.json.id}/review`, { approved: true })
+const prevProtected = await finance.call('GET', `/data-repairs/${tProtected.json.id}/preview`)
+assert(prevProtected.status === 200 && prevProtected.json.executable === false && prevProtected.json.blockers.length > 0, '受保护费用预览未给出阻断条件')
+const execProtected = await finance.call('POST', `/data-repairs/${tProtected.json.id}/execute`)
+assert(execProtected.status === 409 && execProtected.json.error?.code === 'REPAIR_PRECONDITION_FAILED', `受保护费用执行未被前置条件拦截：${execProtected.text}`)
+const expStillThere = (await smEmp1.call('GET', '/expenses')).json.find((e) => e.id === expenseId)
+assert(expStillThere && expStillThere.amount === 456.78, '事务失败后受保护费用数据被意外改动（未回滚）')
+assert((await admin.call('GET', '/data-repairs')).json.find((t) => t.id === tProtected.json.id)?.status === 'APPROVED', '执行失败后工单状态被错误置为已执行')
+
+// 12d. EXPENSE_OWNERSHIP 归属人修正：改为员工二后员工二可见、员工一不再可见
+const emp2Me = await smEmp2.call('GET', '/auth/me')
+const emp2UserId = emp2Me.json.user.id
+const exp2Owner = (await smEmp1.call('GET', '/expenses')).json.find((e) => e.id === exp2.json.id)?.ownerUserId
+const tOwner = await admin.call('POST', '/data-repairs', { type: 'EXPENSE_OWNERSHIP', targetEntityId: exp2.json.id, reason: '该笔费用实际由员工二垫付需变更归属', proposedChanges: { newOwnerUserId: emp2UserId } })
+await finance.call('POST', `/data-repairs/${tOwner.json.id}/review`, { approved: true })
+const execOwner = await finance.call('POST', `/data-repairs/${tOwner.json.id}/execute`)
+assert([200, 201].includes(execOwner.status) && execOwner.json.status === 'EXECUTED', `归属人修正执行失败：${execOwner.text}`)
+const exp2AfterEmp2 = (await smEmp2.call('GET', '/expenses')).json.find((e) => e.id === exp2.json.id)
+assert(exp2AfterEmp2 && exp2AfterEmp2.ownerName === '冒烟员工二' && exp2AfterEmp2.ownerUserId !== exp2Owner, `执行后归属人未变为冒烟员工二：${JSON.stringify(exp2AfterEmp2)}`)
+assert((await smEmp1.call('GET', '/expenses')).json.every((e) => e.id !== exp2.json.id), '变更归属后原归属员工仍可看到该费用')
+
+// 12e. OTHER_LEDGER_ERROR 修改费用账务字段（金额/用途/备注）并持久化
+const fieldExp = await smEmp2.call('POST', '/expenses', { date: '2026-12-29', title: `待改金额费用-${suffix}`, amount: 50, category: '其他', paymentMethod: '现金', vendor: '' })
+const tFields = await admin.call('POST', '/data-repairs', { type: 'OTHER_LEDGER_ERROR', targetEntityId: fieldExp.json.id, reason: '报销录入金额有误需按凭证修正', proposedChanges: { fields: { amount: 66.6, title: '修正后的费用名称', notes: '由修正工单更正' } } })
+await boss.call('POST', `/data-repairs/${tFields.json.id}/review`, { approved: true })
+const execFields = await boss.call('POST', `/data-repairs/${tFields.json.id}/execute`)
+assert([200, 201].includes(execFields.status) && execFields.json.status === 'EXECUTED', `字段修正执行失败：${execFields.text}`)
+const fieldExpAfter = (await smEmp2.call('GET', '/expenses')).json.find((e) => e.id === fieldExp.json.id)
+assert(fieldExpAfter?.amount === 66.6 && fieldExpAfter?.title === '修正后的费用名称', `字段修正未持久化到数据库：${JSON.stringify(fieldExpAfter)}`)
+
+// 12f. PAYMENT_REGISTRATION_ERROR 撤销打款回退待打款，发票派生状态联动且可重新登记打款
+const tPay = await admin.call('POST', '/data-repairs', { type: 'PAYMENT_REGISTRATION_ERROR', targetEntityId: rid, reason: '线下流水号登记错误需撤销重录', proposedChanges: { reason: '流水号录错更正' } })
+await finance.call('POST', `/data-repairs/${tPay.json.id}/review`, { approved: true })
+const execPay = await finance.call('POST', `/data-repairs/${tPay.json.id}/execute`)
+assert([200, 201].includes(execPay.status) && execPay.json.status === 'EXECUTED', `打款登记修正执行失败：${execPay.text}`)
+assert((await smEmp1.call('GET', '/reimbursements')).json.find((r) => r.id === rid)?.status === '待打款', '撤销打款后报销单未回退为待打款')
+assert((await smEmp1.call('GET', '/invoices')).json.find((i) => i.id === invoiceId)?.status === '报销中', '撤销打款后关联发票派生状态未回落为报销中')
+const repay = await finance.call('POST', `/reimbursements/${rid}/payment`, { paymentDate: '2026-12-30', paymentMethod: '银行转账', transactionReference: 'REPAID-001' }, { 'idempotency-key': `repair-repay-${suffix}` })
+assert([200, 201].includes(repay.status) && repay.json.status === '已报销', `撤销后重新登记打款失败（可能唯一索引未释放）：${repay.text}`)
 
 console.log(`API_LEDGER_SMOKE_PASS checks=${checks} company=${boot.json.company.name} invoice=${invoiceId} paidReimbursement=${rid}`)
