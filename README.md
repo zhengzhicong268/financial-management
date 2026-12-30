@@ -298,6 +298,18 @@ Vite 开发端口为 **5173**，已配置 `/api` 代理到 `http://127.0.0.1:300
 - **手机热点隔离坑（实测）**：如果电脑连的是某台手机开启的热点（如 `192.168.43.x` 网段），华为/部分品牌手机热点默认开启**客户端隔离（AP Isolation）**，连在同一热点下的两台手机/电脑之间会被禁止互访。此时应让电脑和手机改连**普通家用/办公 Wi-Fi 路由器**（然后访问终端打印的路由器网段地址），或直接使用公网 HTTPS 隧道/正式域名。
 - 若后端在 `server/.env` 中把 `COOKIE_SECURE` 设为了 `true`，请确认浏览器全部通过上述 `https://` 地址访问（`npm run start:lan-https` 网关会把 `X-Forwarded-Proto: https` 透传给后端）。
 
+### 临时公网测试隧道（无域名/无公网 IP 时给手机试用）
+
+如果电脑没有公网 IP（或连的是有客户端隔离的手机热点），可在启动生产栈后另开两个进程给手机试用：
+
+1. 本地 HTTP 桥接（避开隧道回源到 80 端口时触发 301 跳转循环）：`npm run start:tunnel-bridge`（默认监听 `127.0.0.1:8085`，向 `BRIDGE_API_TARGET` 回源 API）。
+2. SSH 反向隧道（任选其一，系统需有 `ssh` 客户端）：
+   - Pinggy（60 分钟免费额度，首次打开点一次英文提示页的 `Enter site` 按钮即可，API 请求不受拦截）：`ssh -T -p 443 -R 0:127.0.0.1:8085 a.pinggy.io`
+   - localhost.run（免费域名会轮换/限速）：`ssh -T -R 80:127.0.0.1:8085 localhost.run`
+3. 若用 Cloudflare 命名隧道（需自己有域名，不会有匿名快速隧道的 429 限流）：`cloudflared tunnel --url http://127.0.0.1:8085`。
+
+> 临时隧道仅用于短期测试，正式使用请按下一节用正规域名 + CA 证书部署。
+
 ### 公网 HTTPS Docker Compose 生产部署（正式服务器）
 
 仓库已内置 `docker-compose.prod.yml`、`server/Dockerfile`（后端多阶段构建 + 启动自动 `prisma migrate deploy`）、`Dockerfile.web`（前端构建 + Nginx 托管）与 `deploy/nginx.conf`（80 自动跳 443、TLS 1.2/1.3、反向代理保留 `/api/v1` 前缀、`client_max_body_size 12m` 支持发票上传）。PostgreSQL 16 数据库**不暴露 5432 到公网**，只在内网容器网络可达，数据库与附件数据分别持久化在独立 Docker 卷中。
