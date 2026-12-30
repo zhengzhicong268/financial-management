@@ -150,10 +150,18 @@ export class AuthService {
     }
   }
 
-  me(auth: AuthContext) {
+  async me(auth: AuthContext) {
+    // 会话由 Cookie 恢复时，客户端标签页可能已丢失或过期了 CSRF token。
+    // 这里为当前会话重新签发 CSRF token 并更新哈希，前端收到后替换本地缓存。
+    const csrfToken = randomToken(24)
+    await this.prisma.authSession.update({
+      where: { id: auth.sessionId },
+      data: { csrfTokenHash: hashToken(csrfToken) },
+    })
     return {
       user: { id: auth.userId, username: auth.username, name: auth.name, role: auth.role },
       company: { id: auth.companyId, name: auth.companyName },
+      csrfToken,
     }
   }
 

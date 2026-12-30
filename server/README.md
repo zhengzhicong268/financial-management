@@ -9,7 +9,7 @@
 - 环境变量启动校验；生产环境强制 `COOKIE_SECURE=true`。
 - 健康检查：`GET /api/v1/health/live`、`GET /api/v1/health/ready`。
 - 空库一次性管理员引导：`POST /api/v1/auth/bootstrap`，使用 `x-bootstrap-token`；已有用户后永久拒绝重复引导。
-- 登录、退出、当前用户、修改密码：`/api/v1/auth/login`、`logout`、`me`、`change-password`。
+- 登录、退出、当前用户（`GET /auth/me` 同时返回当前会话最新 `csrfToken` 供会话恢复与失效刷新使用）、修改密码：`/api/v1/auth/login`、`logout`、`me`、`change-password`。
 - Argon2id 密码哈希、数据库不透明会话、HttpOnly Cookie 与 CSRF Token 校验。
 - 会话/角色权限守卫；角色调整、重置密码或停用账号后撤销相关会话。
 - 分级账号列表、创建、修改与密码重置：`/api/v1/accounts`。
@@ -238,7 +238,7 @@ node scripts/run-fullstack-e2e.mjs
 - `npm run typecheck`、`npm run build`：通过。
 - `npm test`：20 项单元测试通过（含报销状态机与正负金额/税号校验）。
 - `npm run test:db`：4 项真实 PostgreSQL 集成测试全部通过（正数约束、打款唯一、账务全链路状态同步、驳回释放与员工隔离）。
-- 全栈联调编排（`node scripts/run-fullstack-e2e.mjs`）：真实 HTTP 账务冒烟 **57 项断言全部通过**（`API_LEDGER_SMOKE_PASS checks=57`），真实 Playwright 浏览器端到端 **16 组场景全部通过**（`BACKEND_UI_E2E_PASS checks=16`）。
+- 全栈联调编排（`node scripts/run-fullstack-e2e.mjs`）：真实 HTTP 账务冒烟 **60 项断言全部通过**（`API_LEDGER_SMOKE_PASS checks=60`），真实 Playwright 浏览器端到端 **18 组场景全部通过**（`BACKEND_UI_E2E_PASS checks=18`）。
 - 早期骨架测试 `scripts/smoke-api.mjs`（15 项断言）也在一次性空库验证通过。
 
 ## 上线前仍需补齐

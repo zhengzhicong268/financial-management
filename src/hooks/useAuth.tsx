@@ -142,9 +142,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let alive = true
-    apiRequest<{ user: { id: string; username: string; name: string; role: string } }>('/auth/me')
+    apiRequest<{ user: { id: string; username: string; name: string; role: string }; csrfToken?: string }>('/auth/me')
       .then(async (res) => {
         if (!alive) return
+        if (res.csrfToken) setCsrfToken(res.csrfToken)
         const next = toAuthUser(res.user)
         setUser(next)
         await fetchAccountsFor(next)

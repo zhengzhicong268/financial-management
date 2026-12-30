@@ -36,14 +36,25 @@ function atTime(dateStr, time = '10:00:00') {
 async function main() {
   const passwordHash = await argon2.hash(password, { type: argon2.argon2id })
   const company = await prisma.$transaction(async (tx) => {
-    let c = await tx.company.findFirst({ where: { name: companyName } })
+    // 复用已有公司（优先 admin 所属的第一个启用公司），绝不因用户修改了公司名而新建第二家公司。
+    let c = null
+    if (process.env.SEED_COMPANY_ID) {
+      c = await tx.company.findUnique({ where: { id: process.env.SEED_COMPANY_ID } })
+    }
+    if (!c) {
+      const adminUser = await tx.user.findUnique({
+        where: { usernameNormalized: 'admin' },
+        include: { memberships: { where: { status: 'ACTIVE', company: { status: 'active' } }, include: { company: true }, orderBy: { joinedAt: 'asc' } } },
+      })
+      c = adminUser?.memberships[0]?.company || (await tx.company.findFirst({ orderBy: { createdAt: 'asc' } })) || null
+    }
     if (!c) {
       c = await tx.company.create({
         data: { name: companyName, taxId, monthlyBudgetCents: 5000000n, reminderEnabled: true },
       })
-      console.log(`已创建公司：${companyName}`)
-    } else if (!c.taxId) {
-      c = await tx.company.update({ where: { id: c.id }, data: { taxId } })
+      console.log(`已在空库创建公司：${companyName}`)
+    } else {
+      console.log(`复用现有公司：${c.name}（保留你已修改的企业名称与税号）`)
     }
 
     const byUsername = {}

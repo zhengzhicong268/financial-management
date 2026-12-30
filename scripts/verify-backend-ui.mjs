@@ -195,6 +195,28 @@ try {
   assert(download.suggestedFilename() === 'invoice.pdf' && Boolean(downloadPath), `下载文件名异常：${download.suggestedFilename()}`)
   pass('原文件下载回环成功（浏览器文件名与内容一致）')
 
+  // 9. 会话恢复丢 CSRF（关标签页重开场景）与 CSRF 失效自动重试场景
+  await emp.page.evaluate(() => sessionStorage.removeItem('mingxi-csrf-token-v1'))
+  await emp.page.reload({ waitUntil: 'networkidle' })
+  await emp.page.locator('header').getByText('林知夏', { exact: true }).waitFor()
+  await emp.page.getByRole('link', { name: '费用记录' }).click()
+  await emp.page.getByRole('button', { name: '记录费用' }).first().click()
+  await emp.page.getByRole('dialog').getByLabel('费用用途').fill('会话恢复CSRF测试费用')
+  await emp.page.getByRole('dialog').getByLabel('金额（元）').fill('12.34')
+  await emp.page.getByRole('dialog').getByRole('button', { name: '保存费用' }).click()
+  await emp.page.getByText('费用已记录到数据库').waitFor({ timeout: 15000 })
+  pass('清空 sessionStorage 后仅凭 Cookie 恢复会话，立即提交非 GET 请求不再触发 CSRF 拦截')
+
+  // 通过页面内裸 fetch /auth/me 主动轮换服务端哈希，故意让前端内存中的 CSRF token 过期
+  await emp.page.evaluate(() => fetch('/api/v1/auth/me').then((r) => r.json()))
+  await emp.page.getByRole('button', { name: '记录费用' }).first().click()
+  await emp.page.getByRole('dialog').getByLabel('费用用途').fill('CSRF自动重试验证费用')
+  await emp.page.getByRole('dialog').getByLabel('金额（元）').fill('23.45')
+  await emp.page.getByRole('dialog').getByRole('button', { name: '保存费用' }).click()
+  await emp.page.getByText('费用已记录到数据库').waitFor({ timeout: 15000 })
+  assert(await emp.page.getByText('安全校验失败').count() === 0, 'CSRF 失效自动重试过程中出现了安全校验报错提示')
+  pass('CSRF token 被外部轮换失效后，前端自动刷新令牌并无感重试成功，无需用户干预')
+
   const allErrors = [...fin.errors, ...emp.errors, ...boss.errors, ...adm.errors]
   assert(allErrors.length === 0, `浏览器运行期异常：${allErrors.join(' | ')}`)
   console.log(`BACKEND_UI_E2E_PASS checks=${checks.length}`)
@@ -203,7 +225,7 @@ try {
     try {
       const alerts = await page.locator('[role="alert"]').allTextContents()
       const dialogs = await page.locator('[role="dialog"]').allInnerTexts()
-      console.error('DEBUG open alerts:', alerts, 'open dialogs:', dialogs.map((t) => t.slice(0, 400)))
+      const toasts = await page.locator('[data-sonner-toaster]').allInnerTexts(); console.error('DEBUG url:', page.url(), 'alerts:', alerts, 'toasts:', toasts, 'open dialogs:', dialogs.map((t) => t.slice(0, 300)))
     } catch { /* ignore */ }
   }
   throw error

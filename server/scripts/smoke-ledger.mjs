@@ -162,4 +162,16 @@ assert((await smEmp2.call('GET', `/attachments/${attId}`)).status === 403, '无�
 assert((await anon.call('GET', `/attachments/${attId}`)).status === 401, '未登录用户可下载附件')
 assert((await admin.call('GET', `/attachments/${attId}`)).status === 200, 'admin 只读核查附件失败')
 
+// 7. /auth/me 签发 CSRF token 并轮换哈希（支撑会话恢复与前端自动重试）
+const meRes = await finance.call('GET', '/auth/me')
+assert(meRes.status === 200 && typeof meRes.json.csrfToken === 'string' && meRes.json.csrfToken.length > 20, '/auth/me 未返回有效 csrfToken')
+const csrfCreate = (token) => finance.call('POST', '/expenses', { date: '2026-12-29', title: `CSRF令牌验证-${suffix}`, amount: 12.34, category: '其他', paymentMethod: '现金', vendor: '' }, { 'x-csrf-token': token })
+// 注意 Client.call 会自动覆盖同名 header：临时用匿名 fetch 验证旧 token 失效与新 token 有效
+const rawPost = (tok) => fetch(`${baseURL}/api/v1/expenses`, { method: 'POST', headers: { 'content-type': 'application/json', cookie: finance.cookie, 'x-csrf-token': tok }, body: JSON.stringify({ date: '2026-12-29', title: `CSRF令牌验证-${suffix}`, amount: 12.34, category: '其他', paymentMethod: '现金', vendor: '' }) })
+const oldAfterRotate = await rawPost(finance.csrf)
+assert(oldAfterRotate.status === 403, '轮换 CSRF 后旧 token 未被拒绝')
+const withNewCsrf = await fetch(`${baseURL}/api/v1/expenses`, { method: 'POST', headers: { 'content-type': 'application/json', cookie: finance.cookie, 'x-csrf-token': meRes.json.csrfToken }, body: JSON.stringify({ date: '2026-12-29', title: `CSRF新令牌-${suffix}`, amount: 12.34, category: '其他', paymentMethod: '现金', vendor: '' }) })
+assert(withNewCsrf.status === 201, '使用 /auth/me 新签发的 csrfToken 提交失败')
+void csrfCreate
+
 console.log(`API_LEDGER_SMOKE_PASS checks=${checks} company=${boot.json.company.name} invoice=${invoiceId} paidReimbursement=${rid}`)
