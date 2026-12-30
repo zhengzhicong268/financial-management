@@ -22,7 +22,8 @@
     "start:lan-https": "node scripts/lan-https-server.mjs",
     "prod:init": "node scripts/init-production.mjs",
     "test:https:lan": "node scripts/verify-lan-https.mjs",
-    "test:https:prod": "node scripts/verify-docker-prod.mjs"
+    "test:https:prod": "node scripts/verify-docker-prod.mjs",
+    "test:image": "node ./server/node_modules/tsx/dist/cli.mjs --test scripts/test-image-compress.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.2.2",

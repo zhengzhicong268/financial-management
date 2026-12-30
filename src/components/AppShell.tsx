@@ -10,6 +10,7 @@ import { useAuth } from '@/hooks/useAuth'
 import { apiRequest } from '@/lib/api'
 import ChangePasswordDialog from '@/components/ChangePasswordDialog'
 import FeedbackDialog from '@/components/FeedbackDialog'
+import { PwaInstallNavButton } from '@/components/PwaInstallCard'
 import { cn, } from '@/lib/utils'
 import { money, monthLabel, currentMonth } from '@/lib/finance'
 
@@ -126,6 +127,7 @@ export default function AppShell() {
         ))}
       </nav>
       <div className="mt-auto shrink-0 px-5 pb-6 pt-2">
+        <PwaInstallNavButton />
         <div className="rounded-xl border border-white/10 bg-white/[0.04] p-4">
           <div className="flex items-center gap-2 text-xs font-medium text-[#d9e7de]"><Building2 className="size-4" />{settings.companyName}</div>
           <div className="mt-2 break-all font-mono text-xs tracking-wide text-[#91a89b]">{settings.taxId}</div>

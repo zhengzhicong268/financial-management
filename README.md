@@ -39,7 +39,9 @@
 ### 发票识别与管理
 
 - 支持 PDF、XML、JPG、PNG、WebP、BMP 等常见票据文件，单文件上限 10 MB。
-- PDF 优先读取文字层，扫描 PDF 可回退到图片 OCR；XML 直接解析；图片使用中文、英文 OCR。
+- PDF 优先读取文字层，扫描 PDF 可回退到图片 OCR；XML 直接解析；图片使用中文、英文 OCR（Tesseract.js `4.0.0_fast` 轻量模型，中英文首次下载合计约 3.6 MB，浏览器 IndexedDB 缓存后无需重复下载）。
+- **手机拍照直传与多图连续识别**：上传弹窗提供独立的「拍照识别发票」（动态设置 `capture="environment"` 调起后置相机）与「选择并识别发票」入口；支持拖拽或一次选择最多 20 个文件排队依次识别，核对保存后自动处理下一张，也支持「跳过这张」。
+- **手机超大原图自动压缩**：上传图片（JPG/PNG/WebP）在浏览器内识别与上传前先检测尺寸和体积，最长边超过 2400px 或体积超过 2.5 MB 时按比例缩小并输出白底 JPEG（quality 0.88），超大原图若仍超 8 MB 会二次降到 1800px；仅当压缩后更小才替换原图，上传原文件体积与内存占用显著降低。
 - 提取发票号码、开票日期、购买方与销售方名称及税号、价税合计、税额和票种。
 - 自动填入识别结果并在确认页展示完整度提示（全部填齐时给出绿色核对提示，缺项时明确列出待补充字段），用户只需核对后保存。
 - PDF 解析已内置本地 CMap 与标准字体映射（由 Vite 插件从 `node_modules` 提供，开发/预览/生产构建均可用），解决嵌入式 CID 中文字体导致的发票号码、公司名、金额解码丢失问题；文字块按坐标重建视觉行，并支持「合计」行税额与价税合计交叉验算、文字层缺关键字段时自动回退图片 OCR。
@@ -224,7 +226,9 @@ Vite 开发端口为 **5173**，已配置 `/api` 代理到 `http://127.0.0.1:300
 | `npm run dev` | 启动前端开发服务器（5173，`/api` 代理到 3000） |
 | `npm run build` | 前端 TypeScript 检查与生产构建 |
 | `npm run lint` | 根目录 ESLint（含前端脚本，后端独立检查） |
-| `npm run test:e2e` | 一键执行一次性测试库 + 后端(3001) + HTTP 冒烟(240 项) + 浏览器 E2E(60 组)，自动清理临时库 |
+| `npm run test:e2e` | 一键执行一次性测试库 + 后端(3001) + 图片压缩/工具算法单测 + HTTP 冒烟(240 项) + 浏览器 E2E(60 组)，自动清理临时库 |
+| `npm run test:image` | 单独运行手机原图压缩尺寸/触发条件单元测试（3 组） |
+| `node scripts/verify-mobile-pwa.mjs` | 对正在运行的局域网 HTTPS 网关（默认 `https://127.0.0.1:3443`）实测 manifest、图标、Service Worker、安装指引弹窗、拍照 capture 属性与多图连续识别（只识别不保存，不写业务数据） |
 | `npm run test:s3` | 使用**真实官方 MinIO 二进制**运行对象存储集成测试（23 项断言含 S3 备份导出；Windows 无二进制时自动下载） |
 | `npm run setup:minio` / `npm run start:minio` | 免 Docker 下载官方 MinIO 到 `tools/minio/` / 启动本机 MinIO 开发实例（9000 端口） |
 | `npm run backup:s3` | 将 S3 桶内附件全量导出到本地目录并生成 SHA-256 `manifest.json` |
@@ -267,7 +271,7 @@ Vite 开发端口为 **5173**，已配置 `/api` 代理到 `http://127.0.0.1:300
 - 登录会话是不透明 token，以哈希存数据库，浏览器只持有 HttpOnly Cookie；CSRF token 存于当前标签页 `sessionStorage`，并由 `GET /api/v1/auth/me` 重新签发。前端恢复会话时会同步最新 CSRF；遇到 `CSRF_INVALID`（如多标签页覆盖或令牌轮换）会自动调用 `/auth/me` 刷新并无感重试一次。
 - 原始发票附件（PDF/图片/XML）在确认保存时按 `STORAGE_DRIVER` 上传到**服务器本地存储目录**（默认 `local`，路径 `server/storage/attachments/`，可用 `ATTACHMENT_STORAGE_DIR` 指定）或 **S3 兼容对象存储桶**（`STORAGE_DRIVER=s3`，见下文「对象存储附件」），按公司 SHA-256 去重。发票详情页支持「在线查看」（PDF 内嵌预览、图片直接查看）和「下载原文件」。员工/人事只能下载本人上传或关联到本人可见发票的附件，财务/BOSS/admin 可只读查看本企业附件。
 - 设置页「下载 JSON 备份」只导出当前可见数据副本，不再支持用 JSON 覆盖数据库；误操作处理走数据修正工单设计。
-- 图片 OCR 首次使用通常需联网下载 Tesseract.js 语言模型；OCR 结果不等于税务验真，保存前需人工核对。
+- 图片 OCR 首次使用需联网下载 Tesseract.js `4.0.0_fast` 轻量语言模型（中英文合计约 3.6 MB，随后缓存在浏览器 IndexedDB）；若希望完全内网离线识别，可自行下载 `chi_sim.traineddata.gz` 与 `eng.traineddata.gz` 放到静态目录并修改 `src/lib/ocr.ts` 中的 `langPath`。OCR 结果不等于税务验真，保存前需人工核对。
 
 
 ## 一台电脑当服务器与开源部署归属说明
@@ -318,6 +322,18 @@ Vite 开发端口为 **5173**，已配置 `/api` 代理到 `http://127.0.0.1:300
 - 网关支持**首字节协议嗅探**：在手机或电脑浏览器只输入 `IP:端口`（不带 `https://`）时，会自动 302 跳转到 `https://` 地址，避免 TLS 握手失败。
 - **手机热点客户端隔离**：若电脑连的是手机热点（如 `192.168.43.x` 网段），部分品牌手机热点默认开启客户端隔离（AP Isolation），同热点下的设备之间无法互访。此时请将电脑和手机改连普通 Wi-Fi 路由器，再访问终端打印的局域网地址。
 - 若后端在 `server/.env` 中把 `COOKIE_SECURE` 设为了 `true`，请确认浏览器全部通过上述 `https://` 地址访问（`npm run start:lan-https` 网关会把 `X-Forwarded-Proto: https` 透传给后端）。
+
+### 手机 PWA（添加到主屏幕，像 App 一样使用）
+
+前端已内置 Web App Manifest、192/512 常规与 maskable 图标、`apple-touch-icon` 和轻量 Service Worker：
+
+- **安装入口**：侧边栏底部有「安装到手机主屏幕」按钮，「设置与规划 → 安装到手机主屏幕」卡片也可查看安装步骤；支持 `beforeinstallprompt` 的安卓 Chrome/Edge 会直接调起系统一键安装，不支持一键调起的浏览器给出图文指引。
+- **iPhone / iPad**：用 Safari 打开系统 HTTPS 地址 → 点底部「分享」→ 选择「添加到主屏幕」。
+- **安卓手机**：用 Chrome 打开 HTTPS 地址 → 菜单 `⋮` →「安装应用」或「添加到主屏幕」。
+- **HTTPS 与自签名证书限制**：
+  - Service Worker 只在生产构建（`npm run build` 后的产物）且 `window.isSecureContext`（HTTPS 或 localhost）下注册，开发模式 `npm run dev` 不受影响、正常热更新。
+  - Chromium 的 Service Worker 脚本请求**不走普通网页「继续前往」证书警告豁免**。如果手机只在自签名证书警告页点了「继续前往」，而没有把 `certs/fullchain.pem` 安装为系统信任的根证书，浏览器可能拒绝注册 SW 或一键安装 PWA——此时仍可通过「添加到主屏幕」添加网页图标正常使用全部在线功能；安装受信任根证书后即可获得完整一键安装与离线外壳能力。
+- **数据安全边界**：Service Worker 只拦截同源 GET 的静态构建资源（`/assets/`、`/icons/` 等）并在网络失败时回退页面外壳，**明确不拦截、不缓存 `/api/` 接口与业务财务数据**，避免离线缓存导致越权或旧账务数据残留。发票识别、拍照上传、审批仍需联网连接后端。
 
 ### 公网 HTTPS Docker Compose 生产部署（正式服务器）
 

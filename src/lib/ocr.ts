@@ -369,6 +369,7 @@ export async function extractInvoiceFile(file: File, onProgress: OcrProgress): P
   onProgress('首次识别需加载中英文模型，请稍候', 30)
   const { createWorker } = await import('tesseract.js')
   const worker = await createWorker(['chi_sim', 'eng'], 1, {
+    langPath: 'https://tessdata.projectnaptha.com/4.0.0_fast',
     logger: (message) => {
       if (message.status === 'recognizing text') onProgress('正在识别发票文字', 35 + message.progress * 60)
       else if (message.status.includes('loading')) onProgress('正在加载识别模型', 30 + message.progress * 15)

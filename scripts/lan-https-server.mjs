@@ -30,6 +30,7 @@ const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml',
   '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.ico': 'image/x-icon',
+  '.webmanifest': 'application/manifest+json',
   '.woff': 'font/woff', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.otf': 'font/otf',
 }
 
@@ -76,9 +77,11 @@ function serveStatic(req, res) {
     filePath = path.join(distDir, 'index.html')
   }
   const ext = path.extname(filePath).toLowerCase()
+  const noCacheFile = path.basename(filePath)
+  const noCache = ext === '.html' || noCacheFile === 'sw.js' || noCacheFile === 'manifest.webmanifest'
   res.writeHead(200, {
     'content-type': MIME[ext] || 'application/octet-stream',
-    'cache-control': ext === '.html' ? 'no-cache' : 'public, max-age=604800, immutable',
+    'cache-control': noCache ? 'no-cache' : 'public, max-age=604800, immutable',
     'x-content-type-options': 'nosniff',
   })
   res.end(readFileSync(filePath))
