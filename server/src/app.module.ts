@@ -13,6 +13,7 @@ import { LedgerModule } from './modules/ledger/ledger.module'
 import { AttachmentsModule } from './modules/attachments/attachments.module'
 import { AccountRequestsModule } from './modules/account-requests/account-requests.module'
 import { CompaniesModule } from './modules/companies/companies.module'
+import { BackupModule } from './modules/backup/backup.module'
 
 @Module({
   imports: [
@@ -25,6 +26,7 @@ import { CompaniesModule } from './modules/companies/companies.module'
     AttachmentsModule,
     AccountRequestsModule,
     CompaniesModule,
+    BackupModule,
     HealthModule,
   ],
   providers: [

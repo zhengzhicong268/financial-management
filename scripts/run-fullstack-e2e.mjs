@@ -60,6 +60,7 @@ try {
 
   apiChild = startChild(['dist/main.js'], serverDir, {
     DATABASE_URL: databaseUrl, PORT: '3001', HOST: '127.0.0.1', BOOTSTRAP_ADMIN_TOKEN: bootstrapToken, ATTACHMENT_STORAGE_DIR: attachmentStorageDir,
+    BACKUP_OUTPUT_DIR: path.join(root, 'verification', `tmp-backup-out-${suffix}`), AUTO_BACKUP_CONFIG_PATH: path.join(root, 'verification', `tmp-auto-backup-${suffix}.json`),
   })
   await waitHttp('http://127.0.0.1:3001/api/v1/health/ready')
   console.log('== 后端就绪，运行 HTTP 账务冒烟测试 ==')
@@ -84,4 +85,6 @@ try {
   await new Promise((r) => setTimeout(r, 1500))
   spawnSync(docker, ['exec', 'mingxi-postgres-dev', 'psql', '-U', 'mingxi', '-d', 'postgres', '-c', `DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE)`], { stdio: 'ignore' })
   rmSync(attachmentStorageDir, { recursive: true, force: true, maxRetries: 6, retryDelay: 300 })
+  rmSync(path.join(root, 'verification', `tmp-backup-out-${suffix}`), { recursive: true, force: true })
+  rmSync(path.join(root, 'verification', `tmp-auto-backup-${suffix}.json`), { force: true })
 }

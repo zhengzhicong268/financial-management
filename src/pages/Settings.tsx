@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Building2, Check, CloudUpload, DatabaseBackup, Download, FileCheck2, KeyRound, ShieldCheck, UsersRound } from 'lucide-react'
 import { toast } from 'sonner'
 import { PageHeader, Field } from '@/components/shared'
+import AutoBackupCard from '@/components/AutoBackupCard'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
@@ -78,6 +79,8 @@ export default function Settings() {
           <div className="mt-5 rounded-xl bg-[#f3f7f4] p-4 text-sm leading-6 text-muted-foreground"><ShieldCheck className="mb-2 size-5 text-primary" />发票图片/PDF 在浏览器内解析字段，确认保存后原始文件会上传到服务器本地存储目录，按权限支持在线预览与下载。员工只能看到本人相关记录；作废报销单为软删除并留审计日志。遇到重复入账请由 admin 提数据修正工单。</div>
           <div className="mt-4"><Button type="button" variant="outline" onClick={backup} className="h-11"><Download />下载当前可见数据 JSON 备份</Button></div>
         </section>
+
+        {canEdit && <AutoBackupCard />}
       </div>
 
       <div className="space-y-6">

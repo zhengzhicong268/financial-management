@@ -584,6 +584,27 @@ try {
   assert(await emp.page.getByRole('link', { name: '数据修正' }).count() === 0, '普通员工界面出现数据修正菜单')
   pass('已执行工单可展开查看审计前后快照，普通员工无数据修正菜单与路由权限')
 
+  await fin.page.getByRole('link', { name: '设置与规划' }).first().click()
+  await fin.page.getByRole('heading', { level: 1, name: '设置与规划' }).waitFor()
+  const autoBackupCard = fin.page.getByRole('region', { name: '自动备份设置' })
+  await autoBackupCard.waitFor({ timeout: 15000 })
+  await autoBackupCard.getByLabel('备份间隔小时').fill('12')
+  await autoBackupCard.getByRole('switch', { name: '启用自动定时备份' }).click()
+  await autoBackupCard.getByRole('button', { name: '保存备份设置' }).click()
+  await fin.page.getByText('自动备份设置已保存并开启').first().waitFor({ timeout: 15000 })
+  await autoBackupCard.getByRole('switch', { name: '启用自动定时备份' }).click()
+  await autoBackupCard.getByRole('button', { name: '保存备份设置' }).click()
+  await fin.page.getByText('备份设置已保存').first().waitFor({ timeout: 15000 })
+  await autoBackupCard.getByRole('button', { name: /立即完整备份一次/ }).click()
+  await fin.page.getByText('数据库与发票附件完整备份已完成').first().waitFor({ timeout: 45000 })
+  await autoBackupCard.locator('li', { hasText: 'mingxi-backup-' }).first().waitFor({ timeout: 10000 })
+  pass('财务在设置页可配置自动备份开关/间隔、立即生成完整备份并看到备份列表')
+
+  await emp.page.getByRole('link', { name: '设置与规划' }).first().click()
+  await emp.page.getByRole('heading', { level: 1, name: '设置与规划' }).waitFor()
+  assert(await emp.page.getByRole('region', { name: '自动备份设置' }).count() === 0, '普通员工设置页不应看到自动备份卡片')
+  pass('普通员工在设置页不显示自动备份与恢复卡片')
+
   const allErrors = [...fin.errors, ...emp.errors, ...boss.errors, ...adm.errors, ...pwdUser.errors, ...hr.errors]
   assert(allErrors.length === 0, `浏览器运行期异常：${allErrors.join(' | ')}`)
   console.log(`BACKEND_UI_E2E_PASS checks=${checks.length}`)

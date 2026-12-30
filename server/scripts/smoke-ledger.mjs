@@ -388,4 +388,46 @@ assert((await smEmp1.call('GET', '/invoices')).json.find((i) => i.id === invoice
 const repay = await finance.call('POST', `/reimbursements/${rid}/payment`, { paymentDate: '2026-12-30', paymentMethod: '银行转账', transactionReference: 'REPAID-001' }, { 'idempotency-key': `repair-repay-${suffix}` })
 assert([200, 201].includes(repay.status) && repay.json.status === '已报销', `撤销后重新登记打款失败（可能唯一索引未释放）：${repay.text}`)
 
+
+// 13. 设置页自动备份接口：角色权限、参数边界、立即备份兼容恢复校验器、下载与路径防护
+const fs = await import('node:fs')
+const os = await import('node:os')
+const pathMod = await import('node:path')
+const { readManifestAndVerify, safeCleanupStage } = await import('../../scripts/lib/local-backup.mjs')
+const bkHrClient = new Client()
+await bkHrClient.call('POST', '/auth/login', { username: 'hruser', password })
+assert((await smEmp1.call('GET', '/backup/status')).status === 403, '普通员工不应能读取自动备份配置')
+assert((await bkHrClient.call('GET', '/backup/status')).status === 403, '人事角色不应能读取自动备份配置')
+
+const bossBackupInit = await boss.call('GET', '/backup/status')
+assert(bossBackupInit.status === 200 && typeof bossBackupInit.json.settings.enabled === 'boolean' && Array.isArray(bossBackupInit.json.backups), `BOSS 读取备份状态失败：${bossBackupInit.text}`)
+
+const tempBackupDir = fs.mkdtempSync(pathMod.join(os.tmpdir(), 'mingxi-smoke-backup-'))
+try {
+  assert((await finance.call('PATCH', '/backup/settings', { intervalHours: 0 })).status === 400, '间隔 0 小时应被参数校验拒绝')
+  assert((await finance.call('PATCH', '/backup/settings', { keep: 200 })).status === 400, '保留份数超过上限应被拒绝')
+  const savedBackupCfg = await finance.call('PATCH', '/backup/settings', { enabled: true, intervalHours: 12, keep: 2, outputDir: tempBackupDir })
+  assert(savedBackupCfg.status === 200 && savedBackupCfg.json.settings.enabled === true && savedBackupCfg.json.settings.nextRunAt, `开启自动备份失败：${savedBackupCfg.text}`)
+
+  const runBackup = await finance.call('POST', '/backup/run-now')
+  assert([200, 201].includes(runBackup.status) && runBackup.json.result?.fileName, `立即备份失败：${runBackup.text}`)
+  const archivePath = pathMod.join(tempBackupDir, runBackup.json.result.fileName)
+  assert(fs.existsSync(archivePath) && fs.existsSync(`${archivePath}.sha256`), '备份压缩包或 sha256 校验文件未落盘')
+  const verified = await readManifestAndVerify(archivePath)
+  const expectedDbName = new URL(process.env.DATABASE_URL).pathname.replace(/^\//, '')
+  assert(verified.manifest.format === 'mingxi-backup-v1' && verified.manifest.database === expectedDbName, `备份包 manifest 数据库名不匹配：${verified.manifest.database} vs ${expectedDbName}`)
+  verified.cleanup()
+  assert(runBackup.json.status.settings.lastRunStatus === 'SUCCESS', '备份成功后状态未记录为 SUCCESS')
+
+  const dlRes = await fetch(`${baseURL}/api/v1/backup/download?file=${encodeURIComponent(runBackup.json.result.fileName)}`, { headers: { cookie: boss.cookie } })
+  const dlBuf = await dlRes.arrayBuffer()
+  assert(dlRes.status === 200 && dlBuf.byteLength === runBackup.json.result.byteSize, 'BOSS 下载备份压缩包大小不一致')
+  assert((await finance.call('GET', `/backup/download?file=${encodeURIComponent('../../server/.env')}`)).status === 400, '备份下载路径穿越未被拦截')
+
+  const disabledCfg = await finance.call('PATCH', '/backup/settings', { enabled: false })
+  assert(disabledCfg.status === 200 && disabledCfg.json.settings.enabled === false && disabledCfg.json.settings.nextRunAt === null, '关闭自动备份后下次执行时间未清空')
+} finally {
+  safeCleanupStage(tempBackupDir)
+}
+
 console.log(`API_LEDGER_SMOKE_PASS checks=${checks} company=${boot.json.company.name} invoice=${invoiceId} paidReimbursement=${rid}`)
