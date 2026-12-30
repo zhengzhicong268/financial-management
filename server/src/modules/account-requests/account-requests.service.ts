@@ -47,8 +47,8 @@ export interface SubmitRegisterRequestInput {
   username: string
   name: string
   password: string
+  inviteCode: string
   note?: string
-  companyId?: string
 }
 
 @Injectable()
@@ -59,17 +59,17 @@ export class AccountRequestsService {
     const username = input.username.trim().toLowerCase()
     const name = input.name.trim()
     const note = (input.note || '').trim()
+    const inviteCode = input.inviteCode.trim().toUpperCase()
 
     const [existingUser, existingPending, company] = await Promise.all([
       this.prisma.user.findUnique({ where: { usernameNormalized: username }, select: { id: true } }),
       this.prisma.accountRequest.findFirst({ where: { usernameNormalized: username, status: 'PENDING' }, select: { id: true } }),
-      input.companyId
-        ? this.prisma.company.findFirst({ where: { id: input.companyId, status: 'active' } })
-        : this.prisma.company.findFirst({ where: { status: 'active' }, orderBy: { createdAt: 'asc' } }),
+      // 2A 决策：只按公司邀请码定位目标公司，绝不再默认塞进第一家启用公司
+      this.prisma.company.findFirst({ where: { inviteCode, status: 'active' } }),
     ])
     if (existingUser) throw new ConflictException({ code: 'USERNAME_EXISTS', message: '该登录账号已经存在，请直接登录或更换登录账号' })
     if (existingPending) throw new ConflictException({ code: 'REGISTER_REQUEST_PENDING', message: '该登录账号已有一条待人事审核的申请，请耐心等待，不要重复提交' })
-    if (!company) throw new BadRequestException({ code: 'COMPANY_UNAVAILABLE', message: '当前没有可加入的启用公司工作空间' })
+    if (!company) throw new BadRequestException({ code: 'INVALID_INVITE_CODE', message: '公司邀请码无效或该公司已停用，请向公司人事或老板核对邀请码' })
 
     // 密码入库前立即做 Argon2id 哈希，任何环节都不落盘明文密码；批准开通时直接复用哈希创建 User。
     const passwordHash = await this.passwords.hash(input.password)

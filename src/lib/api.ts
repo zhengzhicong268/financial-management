@@ -11,10 +11,12 @@ const unauthorizedListeners = new Set<() => void>()
 export class ApiError extends Error {
   status: number
   code: string
-  constructor(message: string, status: number, code = 'HTTP_ERROR') {
+  details?: unknown
+  constructor(message: string, status: number, code = 'HTTP_ERROR', details?: unknown) {
     super(message)
     this.status = status
     this.code = code
+    this.details = details
   }
 }
 
@@ -86,7 +88,7 @@ export async function apiRequest<T = unknown>(path: string, options: RequestOpti
     try { json = text ? JSON.parse(text) as Record<string, unknown> : null } catch { /* non-json */ }
 
     if (!response.ok) {
-      const errBody = (json?.error || {}) as { message?: string; code?: string }
+      const errBody = (json?.error || {}) as { message?: string; code?: string; details?: unknown }
       const code = errBody.code || `HTTP_${response.status}`
       if (response.status === 401 && path !== '/auth/login') {
         setCsrfToken(null)
@@ -97,7 +99,7 @@ export async function apiRequest<T = unknown>(path: string, options: RequestOpti
         const refreshed = await refreshCsrfFromServer()
         if (refreshed) continue
       }
-      throw new ApiError(errBody.message || `请求失败（HTTP ${response.status}）`, response.status, code)
+      throw new ApiError(errBody.message || `请求失败（HTTP ${response.status}）`, response.status, code, errBody.details)
     }
 
     return json as T

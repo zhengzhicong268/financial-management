@@ -219,15 +219,22 @@ assert((await smEmp1.call('GET', '/auth/me')).status === 200, '改密后当前�
 assert((await new Client().call('POST', '/auth/login', { username: smokeLogins[0].username, password })).status === 401, '改密后旧密码仍可登录')
 assert([200, 201].includes((await new Client().call('POST', '/auth/login', { username: smokeLogins[0].username, password: 'NewPassSmoke2026xyz' })).status), '改密后新密码无法登录')
 
-// 10. 访客自助申请开通账号 → 人事（HR）审核处理（全员密码规则：最少 6 位且含大小写字母）
+// 10. 新员工凭「公司邀请码」申请加入 → 人事（HR）审核处理（最少 6 位含大小写密码规则）
 const guestClient = new Client()
-assert((await guestClient.call('POST', '/account-requests', { username: 'weak1user', name: '弱密码测试', password: 'abcdef123' })).status === 400, '申请开通时无大写字母的密码未被拒绝')
-assert((await guestClient.call('POST', '/account-requests', { username: 'weak2user', name: '过短密码测试', password: 'Ab1' })).status === 400, '申请开通时少于 6 位的密码未被拒绝')
+const invCodeRes = await boss.call('GET', '/companies/current/invite-code')
+assert(invCodeRes.status === 200 && typeof invCodeRes.json.inviteCode === 'string' && invCodeRes.json.inviteCode.length === 10, `BOSS 获取公司邀请码失败：${invCodeRes.text}`)
+const companyInvite = invCodeRes.json.inviteCode
+assert((await smEmp1.call('GET', '/companies/current/invite-code')).status === 403, '普通员工可查看公司邀请码')
+assert((await guestClient.call('POST', '/account-requests', { username: 'noinviteuser', name: '缺邀请码', password: 'Ab1234' })).status === 400, '不填公司邀请码的申请未被拦截')
+const badInviteRes = await guestClient.call('POST', '/account-requests', { username: 'badinviteuser', name: '错邀请码', password: 'Ab1234', inviteCode: 'ZZZZZZZZZZ' })
+assert(badInviteRes.status === 400 && badInviteRes.json.error?.code === 'INVALID_INVITE_CODE', `错误邀请码未被拒绝：${badInviteRes.text}`)
+assert((await guestClient.call('POST', '/account-requests', { username: 'weak1user', name: '弱密码测试', password: 'abcdef123', inviteCode: companyInvite })).status === 400, '申请加入时无大写字母的密码未被拒绝')
+assert((await guestClient.call('POST', '/account-requests', { username: 'weak2user', name: '过短密码测试', password: 'Ab1', inviteCode: companyInvite })).status === 400, '申请加入时少于 6 位的密码未被拒绝')
 const reqUsername = `reqemp${suffix}`
-const submitReg = await guestClient.call('POST', '/account-requests', { username: reqUsername, name: '申请员工甲', password: 'Abc123', note: '研发部新入职' })
-assert([200, 201].includes(submitReg.status) && submitReg.json.request?.status === 'PENDING', `有效 6 位含大小写密码的注册申请提交失败：${submitReg.text}`)
+const submitReg = await guestClient.call('POST', '/account-requests', { username: reqUsername, name: '申请员工甲', password: 'Abc123', inviteCode: companyInvite, note: '研发部新入职' })
+assert([200, 201].includes(submitReg.status) && submitReg.json.request?.status === 'PENDING', `凭有效邀请码提交申请失败：${submitReg.text}`)
 assert(!('password' in submitReg.json.request) && !('passwordHash' in submitReg.json.request), '注册申请接口泄漏了密码或哈希字段')
-assert((await guestClient.call('POST', '/account-requests', { username: reqUsername, name: '申请员工甲', password: 'Abc123' })).status === 409, '重复提交待审核申请未被拦截')
+assert((await guestClient.call('POST', '/account-requests', { username: reqUsername, name: '申请员工甲', password: 'Abc123', inviteCode: companyInvite })).status === 409, '重复提交待审核申请未被拦截')
 const stPending = await guestClient.call('GET', `/account-requests/status?username=${reqUsername}`)
 assert(stPending.status === 200 && stPending.json.found === true && stPending.json.status === 'PENDING', `公开进度查询未返回 PENDING：${stPending.text}`)
 assert((await guestClient.call('GET', '/account-requests')).status === 401, '未登录访客可查看注册申请列表')
@@ -247,7 +254,7 @@ const stApproved = await guestClient.call('GET', `/account-requests/status?usern
 assert(stApproved.status === 200 && stApproved.json.status === 'APPROVED' && !('name' in stApproved.json) && !('passwordHash' in stApproved.json), `批准后公开查询状态异常或泄漏敏感字段：${stApproved.text}`)
 const newUserLogin = await new Client().call('POST', '/auth/login', { username: reqUsername, password: 'Abc123' })
 assert((newUserLogin.status === 200 || newUserLogin.status === 201) && newUserLogin.json.user?.name === '申请员工甲', `新开通账号用 6 位密码登录失败：${newUserLogin.text}`)
-const req2 = await guestClient.call('POST', '/account-requests', { username: `reqrej${suffix}`, name: '待驳回申请人', password: 'Xy9876' })
+const req2 = await guestClient.call('POST', '/account-requests', { username: `reqrej${suffix}`, name: '待驳回申请人', password: 'Xy9876', inviteCode: companyInvite })
 const rejRes = await hrClient.call('POST', `/account-requests/${req2.json.request.id}/reject`, { reason: '非本公司在职员工' })
 assert([200, 201].includes(rejRes.status) && rejRes.json.request?.status === 'REJECTED', `人事驳回申请失败：${rejRes.text}`)
 assert((await new Client().call('POST', '/auth/login', { username: `reqrej${suffix}`, password: 'Xy9876' })).status === 401, '被驳回的申请竟能登录系统')
@@ -255,5 +262,48 @@ const stRejected = await guestClient.call('GET', `/account-requests/status?usern
 assert(stRejected.json.status === 'REJECTED' && stRejected.json.rejectReason === '非本公司在职员工', `驳回原因未在公开进度查询中返回：${stRejected.text}`)
 const stNone = await guestClient.call('GET', `/account-requests/status?username=nosuchuser${suffix}`)
 assert(stNone.status === 200 && stNone.json.found === false, '不存在的申请查询结果应为 found=false')
+
+// 11. 1A+2A 闭环：创始人公开自助创建新企业（BOSS 角色）→ 新企业邀请码招募人事/员工 → 跨公司隔离与邀请码重置
+const pubCfg = await guestClient.call('GET', '/companies/public-config')
+assert(pubCfg.status === 200 && pubCfg.json.allowCompanyCreation === true, `公开企业创建配置读取失败：${pubCfg.text}`)
+assert((await guestClient.call('POST', '/companies/register', { companyName: `弱密码企业${suffix}`, username: 'weakfounder', name: '老板', password: 'abcdef' })).status === 400, '创建企业时弱密码未被拒绝')
+const newCoName = `星河新创科技有限公司${suffix}`
+const newBossUsername = `bossnew${suffix}`
+const regCompany = await guestClient.call('POST', '/companies/register', { companyName: newCoName, taxId: '', username: newBossUsername, name: '新创老板', password: 'Boss2026abc' })
+assert([200, 201].includes(regCompany.status) && regCompany.json.company?.inviteCode && regCompany.json.user?.role === 'boss', `公开创建新企业失败或角色非 BOSS：${regCompany.text}`)
+const newCompanyInvite = regCompany.json.company.inviteCode
+assert(newCompanyInvite !== companyInvite, '新创建企业与第一家企业使用了相同邀请码')
+assert((await guestClient.call('POST', '/companies/register', { companyName: newCoName, username: 'bossdupco', name: '另一老板', password: 'Boss2026abc' })).status === 409, '同名启用企业可重复创建')
+
+const founderClient = new Client()
+const founderLogin = await founderClient.call('POST', '/auth/login', { username: newBossUsername, password: 'Boss2026abc' })
+assert((founderLogin.status === 200 || founderLogin.status === 201) && founderLogin.json.user?.role === 'boss' && founderLogin.json.company?.name === newCoName, `创始人 BOSS 登录异常：${founderLogin.text}`)
+founderClient.csrf = founderLogin.json.csrfToken
+
+// 员工凭新企业的邀请码申请 → 只进入新企业人事队列，不进入第一家企业人事队列
+const crossReq = await guestClient.call('POST', '/account-requests', { username: `newcoemp${suffix}`, name: '新公司新员工', password: 'Emp2026x', inviteCode: newCompanyInvite })
+assert([200, 201].includes(crossReq.status), `凭新企业邀请码提交申请失败：${crossReq.text}`)
+assert((await hrClient.call('GET', '/account-requests')).json.every((r) => r.username !== `newcoemp${suffix}`), '新企业邀请码的申请错投到第一家企业人事队列')
+const bossCreateHr = await founderClient.call('POST', '/accounts', { username: `hrnew${suffix}`, name: '新公司人事', role: 'hr', password })
+assert(bossCreateHr.status === 201, `新企业 BOSS 创建本公司人事账号失败：${bossCreateHr.text}`)
+const hr2Client = new Client()
+const hr2Login = await hr2Client.call('POST', '/auth/login', { username: `hrnew${suffix}`, password })
+hr2Client.csrf = hr2Login.json.csrfToken
+const hr2List = await hr2Client.call('GET', '/account-requests')
+assert(hr2List.status === 200 && hr2List.json.some((r) => r.username === `newcoemp${suffix}`) && hr2List.json.every((r) => r.username !== reqUsername), '新企业人事看到的申请列表未严格按邀请码隔离')
+const approveCross = await hr2Client.call('POST', `/account-requests/${crossReq.json.request.id}/approve`, { role: 'employee' })
+assert([200, 201].includes(approveCross.status), `新企业人事批准员工失败：${approveCross.text}`)
+const newEmpClient = new Client()
+const newEmpLogin = await newEmpClient.call('POST', '/auth/login', { username: `newcoemp${suffix}`, password: 'Emp2026x' })
+assert((newEmpLogin.status === 200 || newEmpLogin.status === 201) && newEmpLogin.json.company?.name === newCoName, '新员工未绑定到新企业')
+newEmpClient.csrf = newEmpLogin.json.csrfToken
+assert((await newEmpClient.call('GET', '/invoices')).json.length === 0, '新企业员工看到了其他公司的发票')
+
+// 邀请码重置：旧码立即失效，已绑定成员不受影响，新码可继续申请
+const resetCodeRes = await founderClient.call('POST', '/companies/current/invite-code/reset', {})
+assert(resetCodeRes.status === 201 && resetCodeRes.json.inviteCode !== newCompanyInvite, `BOSS 重置公司邀请码失败：${resetCodeRes.text}`)
+assert((await guestClient.call('POST', '/account-requests', { username: `oldcodeuser${suffix}`, name: '旧码测试', password: 'Ab1234', inviteCode: newCompanyInvite })).status === 400, '重置后旧邀请码仍可提交申请')
+assert((await guestClient.call('POST', '/account-requests', { username: `newcodeuser${suffix}`, name: '新码测试', password: 'Ab1234', inviteCode: resetCodeRes.json.inviteCode })).status === 201, '重置后的新邀请码无法提交申请')
+assert((await newEmpClient.call('GET', '/auth/me')).status === 200, '邀请码重置影响了已绑定成员的会话')
 
 console.log(`API_LEDGER_SMOKE_PASS checks=${checks} company=${boot.json.company.name} invoice=${invoiceId} paidReimbursement=${rid}`)

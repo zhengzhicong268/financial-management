@@ -70,7 +70,7 @@ try {
   })
   await waitHttp('http://127.0.0.1:5174/')
   console.log('== 前端就绪，运行 Playwright 浏览器端到端测试 ==')
-  runNode(['scripts/verify-backend-ui.mjs'], { env: { ...process.env, BASE_URL: 'http://127.0.0.1:5174' } })
+  runNode(['scripts/verify-backend-ui.mjs'], { env: { ...process.env, DATABASE_URL: databaseUrl, BASE_URL: 'http://127.0.0.1:5174' } })
   console.log('ALL_FULLSTACK_E2E_PASS')
 } finally {
   for (const child of [webChild, apiChild]) {

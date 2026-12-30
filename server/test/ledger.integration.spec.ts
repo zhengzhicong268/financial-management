@@ -49,7 +49,7 @@ const inv = (overrides: Record<string, unknown>) => parseWithSchema(createInvoic
 
 describe.runIf(process.env.RUN_DB_TESTS === '1')('PostgreSQL 账务全流程集成测试（真实 Service + 数据库）', () => {
   it('发票→费用→报销→审批→财务打款全链路状态同步、防重复打款与防修改已报销单据', async () => {
-    const company = await prisma.company.create({ data: { name: `台账集成公司-${randomUUID()}`, taxId: '91310115MA1K4X8W6P' } })
+    const company = await prisma.company.create({ data: { name: `台账集成公司-${randomUUID()}`, taxId: '91310115MA1K4X8W6P', inviteCode: randomUUID().replace(/-/g, '').slice(0, 10).toUpperCase() } })
     companyIds.push(company.id)
     const employee = await makeActor(company.id, 'employee', '员工甲')
     const finance = await makeActor(company.id, 'finance', '财务甲')
@@ -92,7 +92,7 @@ describe.runIf(process.env.RUN_DB_TESTS === '1')('PostgreSQL 账务全流程集�
   })
 
   it('驳回释放费用后不可旧单抢占，员工/人事数据隔离与 admin 业务只读生效', async () => {
-    const company = await prisma.company.create({ data: { name: `隔离测试公司-${randomUUID()}` } })
+    const company = await prisma.company.create({ data: { name: `隔离测试公司-${randomUUID()}`, inviteCode: randomUUID().replace(/-/g, '').slice(0, 10).toUpperCase() } })
     companyIds.push(company.id)
     const emp1 = await makeActor(company.id, 'employee', '员工一')
     const emp2 = await makeActor(company.id, 'employee', '员工二')

@@ -13,11 +13,13 @@ interface Props {
   open: boolean
   onOpenChange: (open: boolean) => void
   initialUsername?: string
+  initialInviteCode?: string
   onSubmitted: (username: string) => void
 }
 
-/** 未登录访客在登录页自助提交「开通账号申请」，由人事（HR）在账号管理中审核处理。 */
-export default function RegisterRequestDialog({ open, onOpenChange, initialUsername = '', onSubmitted }: Props) {
+/** 未登录访客在登录页凭公司邀请码提交「加入公司申请」，精准进入对应公司人事的审核队列。 */
+export default function RegisterRequestDialog({ open, onOpenChange, initialUsername = '', initialInviteCode = '', onSubmitted }: Props) {
+  const [inviteCode, setInviteCode] = useState(initialInviteCode.toUpperCase())
   const [username, setUsername] = useState(initialUsername)
   const [name, setName] = useState('')
   const [password, setPassword] = useState('')
@@ -38,13 +40,14 @@ export default function RegisterRequestDialog({ open, onOpenChange, initialUsern
     const cleanUsername = username.trim().toLowerCase()
     if (!/^[a-zA-Z][a-zA-Z0-9._-]{2,31}$/.test(cleanUsername)) return setError('登录账号需以字母开头，使用 3～32 位字母、数字、点、下划线或短横线')
     if (!name.trim()) return setError('请填写真实姓名，方便人事核对身份')
+    if (!inviteCode.trim()) return setError('请填写公司邀请码，用于绑定到正确的公司')
     const policyError = passwordPolicyError(password)
     if (policyError) return setError(policyError)
     if (password !== confirmPassword) return setError('两次输入的密码不一致')
 
     setSubmitting(true)
     try {
-      await apiRequest('/account-requests', { method: 'POST', body: { username: cleanUsername, name: name.trim(), password, note: note.trim() } })
+      await apiRequest('/account-requests', { method: 'POST', body: { username: cleanUsername, name: name.trim(), password, inviteCode: inviteCode.trim().toUpperCase(), note: note.trim() } })
       setSubmittedUsername(cleanUsername)
       toast.success('账号申请已提交，等待人事审核')
     } catch (reason) {
@@ -63,8 +66,8 @@ export default function RegisterRequestDialog({ open, onOpenChange, initialUsern
     <Dialog open={open} onOpenChange={close}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle className="font-display text-xl">申请开通账号</DialogTitle>
-          <DialogDescription>提交后由公司人事（HR）审核；审核通过后即可用你设置的账号和密码登录。</DialogDescription>
+          <DialogTitle className="font-display text-xl">申请加入公司</DialogTitle>
+          <DialogDescription>填写公司邀请码后提交，申请只会进入该公司的「人事」审核队列；批准后自动绑定为该公司成员。</DialogDescription>
         </DialogHeader>
         {submittedUsername ? (
           <div className="space-y-4">
@@ -77,6 +80,9 @@ export default function RegisterRequestDialog({ open, onOpenChange, initialUsern
           </div>
         ) : (
           <form onSubmit={submit} className="space-y-4">
+            <Field label="公司邀请码" hint="向目标公司的老板、人事索取（「账号管理 → 公司邀请码」中查看）；通过邀请链接打开会自动填入。">
+              <Input required maxLength={20} value={inviteCode} onChange={(event) => setInviteCode(event.target.value.toUpperCase())} className="h-11 font-mono tracking-widest" placeholder="请输入公司邀请码" />
+            </Field>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="想要的登录账号" hint="字母开头，3～32 位字母或数字等。"><Input autoFocus required value={username} onChange={(event) => setUsername(event.target.value)} className="h-11 font-mono" placeholder="例如 zhangsan" autoComplete="username" /></Field>
               <Field label="真实姓名"><Input required value={name} onChange={(event) => setName(event.target.value)} className="h-11" placeholder="人事核对用" /></Field>

@@ -7,6 +7,7 @@ import { hashToken } from '../../common/auth.guard'
 import type { AuthContext } from '../../common/auth.types'
 import { toJsonValue } from '../../common/json'
 import { PasswordService } from './password.service'
+import { generateInviteCode } from '../../common/invite-code'
 
 export interface LoginInput {
   username: string
@@ -121,7 +122,7 @@ export class AuthService {
         const existingUsers = await tx.user.count()
         if (existingUsers > 0) throw new ConflictException({ code: 'ALREADY_INITIALIZED', message: '系统已经完成初始化，引导通道已关闭' })
         const company = await tx.company.create({
-          data: { name: input.companyName.trim(), taxId: input.taxId?.trim() || null },
+          data: { name: input.companyName.trim(), taxId: input.taxId?.trim() || null, inviteCode: generateInviteCode() },
         })
         const user = await tx.user.create({
           data: {

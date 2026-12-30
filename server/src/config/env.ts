@@ -11,6 +11,8 @@ const envSchema = z.object({
   SESSION_TTL_HOURS: z.coerce.number().min(1).max(168).default(12),
   BOOTSTRAP_ADMIN_TOKEN: z.string().default(''),
   ATTACHMENT_STORAGE_DIR: z.string().default(''),
+  // 1A 决策：默认允许公开自助创建企业工作空间；公网/封闭部署可设 ALLOW_COMPANY_CREATION=false 关闭
+  ALLOW_COMPANY_CREATION: z.enum(['true', 'false']).default('true').transform((value) => value === 'true'),
 })
 
 export type AppEnv = z.infer<typeof envSchema>

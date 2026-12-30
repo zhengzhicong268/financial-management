@@ -47,13 +47,15 @@ export interface AccountUpdates {
 interface OperationResult {
   success: boolean
   message?: string
+  code?: string
+  companies?: Array<{ id: string; name: string }>
 }
 
 interface AuthContextValue {
   user: AuthUser | null
   loading: boolean
   accounts: PublicAccount[]
-  login: (username: string, password: string) => Promise<OperationResult>
+  login: (username: string, password: string, companyId?: string) => Promise<OperationResult>
   logout: () => Promise<void>
   createAccount: (input: AccountInput) => Promise<OperationResult>
   updateAccount: (id: string, updates: AccountUpdates) => Promise<OperationResult>
@@ -163,11 +165,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const refreshAccounts = useCallback(() => fetchAccountsFor(user), [fetchAccountsFor, user])
 
-  const login = useCallback(async (username: string, password: string): Promise<OperationResult> => {
+  const login = useCallback(async (username: string, password: string, companyId?: string): Promise<OperationResult> => {
     try {
       const res = await apiRequest<{ user: { id: string; username: string; name: string; role: string }; csrfToken: string }>('/auth/login', {
         method: 'POST',
-        body: { username, password },
+        body: { username, password, ...(companyId ? { companyId } : {}) },
       })
       setCsrfToken(res.csrfToken)
       const next = toAuthUser(res.user)
@@ -176,7 +178,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return { success: true }
     } catch (error) {
       const message = error instanceof ApiError ? error.message : '登录失败，请稍后重试。'
-      return { success: false, message }
+      const code = error instanceof ApiError ? error.code : undefined
+      const companies = error instanceof ApiError && error.code === 'COMPANY_SELECTION_REQUIRED'
+        ? (error.details as { companies?: Array<{ id: string; name: string }> } | undefined)?.companies
+        : undefined
+      return { success: false, message, code, companies }
     }
   }, [fetchAccountsFor])
 

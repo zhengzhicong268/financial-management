@@ -64,6 +64,7 @@ model Company {
   id                  String   @id @default(uuid()) @db.Uuid
   name                String
   taxId               String?
+  inviteCode          String   @unique
   currency            String   @default("CNY")
   timezone            String   @default("Asia/Shanghai")
   monthlyBudgetCents  BigInt   @default(0)

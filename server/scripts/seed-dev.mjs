@@ -50,7 +50,7 @@ async function main() {
     }
     if (!c) {
       c = await tx.company.create({
-        data: { name: companyName, taxId, monthlyBudgetCents: 5000000n, reminderEnabled: true },
+        data: { name: companyName, taxId, monthlyBudgetCents: 5000000n, reminderEnabled: true, inviteCode: randomUUID().replace(/-/g, '').slice(0, 10).toUpperCase() },
       })
       console.log(`已在空库创建公司：${companyName}`)
     } else {

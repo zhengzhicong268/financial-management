@@ -13,8 +13,8 @@ const submitSchema = z.object({
   username: z.string().trim().regex(/^[a-zA-Z][a-zA-Z0-9._-]{2,31}$/, '登录账号需以字母开头，使用 3～32 位字母、数字、点、下划线或短横线'),
   name: z.string().trim().min(1).max(60),
   password: passwordPolicySchema,
+  inviteCode: z.string().trim().min(6, '请填写公司邀请码（可向人事或老板索取）').max(32),
   note: z.string().trim().max(200).optional().default(''),
-  companyId: z.string().uuid().optional(),
 })
 
 const approveSchema = z.object({

@@ -30,7 +30,7 @@ afterEach(async () => {
 
 describe.runIf(process.env.RUN_DB_TESTS === '1')('PostgreSQL 迁移与约束集成测试', () => {
   it('迁移后的正数约束生效，合法发票可保存', async () => {
-    const company = await prisma.company.create({ data: { name: `集成测试公司-${randomUUID()}` } })
+    const company = await prisma.company.create({ data: { name: `集成测试公司-${randomUUID()}`, inviteCode: randomUUID().replace(/-/g, '').slice(0, 10).toUpperCase() } })
     const user = await prisma.user.create({ data: { usernameNormalized: `db-test-${randomUUID()}`, passwordHash: 'integration-only', displayName: '数据库测试' } })
     createdCompanyIds.push(company.id)
     createdUserIds.push(user.id)
@@ -47,7 +47,7 @@ describe.runIf(process.env.RUN_DB_TESTS === '1')('PostgreSQL 迁移与约束集�
   })
 
   it('同一时间只允许一个有效打款登记，作废后可重新登记', async () => {
-    const company = await prisma.company.create({ data: { name: `打款约束公司-${randomUUID()}` } })
+    const company = await prisma.company.create({ data: { name: `打款约束公司-${randomUUID()}`, inviteCode: randomUUID().replace(/-/g, '').slice(0, 10).toUpperCase() } })
     const user = await prisma.user.create({ data: { usernameNormalized: `pay-test-${randomUUID()}`, passwordHash: 'integration-only', displayName: '财务测试' } })
     createdCompanyIds.push(company.id)
     createdUserIds.push(user.id)

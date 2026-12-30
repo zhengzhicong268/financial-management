@@ -6,6 +6,7 @@ import { chromium } from 'playwright'
 import { existsSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
 import path from 'node:path'
+import { createRequire } from 'node:module'
 
 const baseURL = process.env.BASE_URL || 'http://127.0.0.1:5174'
 const output = path.join(process.cwd(), 'verification')
@@ -387,10 +388,14 @@ try {
   const regRealName = '申请开通测试员'
   const guestContext = await browser.newContext()
   const guestPage = await guestContext.newPage()
-  await guestPage.goto(`${baseURL}/login`, { waitUntil: 'networkidle' })
-  await guestPage.getByRole('button', { name: '申请开通账号（人事审核）' }).click()
+  const co1InviteInfo = await adm.page.evaluate(() => fetch('/api/v1/companies/current/invite-code').then((r) => r.json()))
+  assert(co1InviteInfo.inviteCode?.length === 10, 'admin 未获取到当前公司邀请码')
+  await guestPage.goto(`${baseURL}/login?invite=${co1InviteInfo.inviteCode}`, { waitUntil: 'networkidle' })
+  await guestPage.getByText('已通过邀请链接识别到公司邀请码').waitFor()
+  await guestPage.getByRole('button', { name: '申请加入公司（人事审核）' }).click()
   const regDialog = guestPage.getByRole('dialog')
-  await regDialog.getByRole('heading', { name: '申请开通账号' }).waitFor()
+  await regDialog.getByRole('heading', { name: '申请加入公司' }).waitFor()
+  assert((await regDialog.getByPlaceholder('请输入公司邀请码').inputValue()) === co1InviteInfo.inviteCode, '邀请链接未自动带入公司邀请码')
   await regDialog.getByPlaceholder('例如 zhangsan').fill(regUsername)
   await regDialog.getByPlaceholder('人事核对用').fill(regRealName)
   await regDialog.getByPlaceholder('至少 6 位，含大小写').fill('Ab1234')
@@ -447,6 +452,59 @@ try {
   await statusDialog.waitFor({ state: 'hidden' })
   assert(await queryStatusPage.getByLabel('登录账号').inputValue() === regUsername, '查询进度点击去登录后未带入申请的账号名')
   pass('登录页可公开查询本人申请进度（显示已批准开通），点击去登录自动填入账号名')
+
+  // 16. 创始人自助创建新企业（1A）→ 自动成为 BOSS 并看到独立邀请码 → 一人多公司登录下拉选择
+  const founderName = `创业老板${Math.floor(1000 + Math.random() * 8999)}`
+  const founderUsername = `founder${Math.floor(100000 + Math.random() * 899999)}`
+  const founderNewCoName = `飞鹰科创有限公司${Math.floor(100000 + Math.random() * 899999)}`
+  const founderCtx = await browser.newContext()
+  const founderPage = await founderCtx.newPage()
+  await founderPage.goto(`${baseURL}/login`, { waitUntil: 'networkidle' })
+  await founderPage.getByRole('button', { name: /创建新企业工作空间/ }).click()
+  const coDialog = founderPage.getByRole('dialog')
+  await coDialog.getByRole('heading', { name: '创建新企业工作空间' }).waitFor()
+  await coDialog.getByPlaceholder('例如：某某科技有限公司').fill(founderNewCoName)
+  await coDialog.getByPlaceholder('老板真实姓名').fill(founderName)
+  await coDialog.getByPlaceholder('例如 bosszhang').fill(founderUsername)
+  await coDialog.getByPlaceholder('至少 6 位，含大小写').fill('Boss6abc')
+  await coDialog.getByPlaceholder('再次输入密码').fill('Boss6abc')
+  await coDialog.getByRole('button', { name: '创建企业并进入工作台' }).click()
+  await founderPage.getByRole('heading', { level: 1, name: /财务总览/ }).waitFor({ timeout: 20000 })
+  await founderPage.locator('header').getByText(founderName, { exact: true }).waitFor()
+  await founderPage.getByText(founderNewCoName, { exact: true }).first().waitFor({ timeout: 10000 })
+  pass('创始人在登录页自助创建新企业成功，自动成为 BOSS 并直接进入新公司工作台')
+
+  await founderPage.getByRole('link', { name: '账号管理' }).click()
+  await founderPage.getByRole('heading', { level: 1, name: '账号管理' }).waitFor()
+  const newCoInviteCode = await founderPage.getByTestId('company-invite-code').innerText()
+  assert(newCoInviteCode.trim().length === 10 && newCoInviteCode.trim() !== co1InviteInfo.inviteCode, `新企业邀请码异常：${newCoInviteCode}`)
+  assert(await founderPage.locator('section[aria-label="注册申请审核"]').count() === 0, '创始人（BOSS）界面不应显示人事专属审核面板')
+  pass('新企业拥有独立的公司邀请码，且新创始人（BOSS）能看到邀请码但看不到人事专属审核面板')
+
+  // 为该创始人在第一家公司也建一条 EMPLOYEE 成员关系，测试多公司登录下拉框
+  const requireFromServer = createRequire(path.join(process.cwd(), 'server/package.json'))
+  const { PrismaClient } = requireFromServer('@prisma/client')
+  const prisma = new PrismaClient()
+  try {
+    const co1 = await prisma.company.findFirstOrThrow({ where: { name: '明晰E2E测试有限公司' } })
+    const fUser = await prisma.user.findUniqueOrThrow({ where: { usernameNormalized: founderUsername.toLowerCase() } })
+    await prisma.membership.create({ data: { companyId: co1.id, userId: fUser.id, role: 'EMPLOYEE', status: 'ACTIVE' } })
+  } finally {
+    await prisma.$disconnect()
+  }
+
+  const multiCtx = await browser.newContext()
+  const multiPage = await multiCtx.newPage()
+  await multiPage.goto(`${baseURL}/login`, { waitUntil: 'networkidle' })
+  await multiPage.getByLabel('登录账号').fill(founderUsername)
+  await multiPage.getByLabel('登录密码').fill('Boss6abc')
+  await multiPage.getByRole('button', { name: /登录工作空间/ }).click()
+  await multiPage.getByText('该账号同时属于多家公司，请选择要进入的公司后再点登录。').waitFor({ timeout: 10000 })
+  await multiPage.getByLabel('选择本次登录的公司').selectOption({ label: '明晰E2E测试有限公司' })
+  await multiPage.getByRole('button', { name: /登录工作空间/ }).click()
+  await multiPage.getByRole('heading', { level: 1, name: /财务总览/ }).waitFor({ timeout: 15000 })
+  await multiPage.getByText('明晰E2E测试有限公司', { exact: true }).first().waitFor({ timeout: 10000 })
+  pass('同一账号属于多家公司时，登录页出现公司选择下拉框并可进入选定的公司')
 
   const allErrors = [...fin.errors, ...emp.errors, ...boss.errors, ...adm.errors, ...pwdUser.errors, ...hr.errors]
   assert(allErrors.length === 0, `浏览器运行期异常：${allErrors.join(' | ')}`)

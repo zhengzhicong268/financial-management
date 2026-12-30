@@ -1,8 +1,10 @@
-import { useState } from 'react'
-import { useNavigate } from 'react-router'
-import { ArrowRight, CheckCircle2, Eye, EyeOff, FileCheck2, LockKeyhole, Search, ShieldCheck, UserPlus, UserRound } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router'
+import { ArrowRight, Building2, CheckCircle2, Eye, EyeOff, FileCheck2, LockKeyhole, Search, ShieldCheck, UserPlus, UserRound } from 'lucide-react'
 import RegisterRequestDialog from '@/components/RegisterRequestDialog'
 import QueryRequestStatusDialog from '@/components/QueryRequestStatusDialog'
+import RegisterCompanyDialog from '@/components/RegisterCompanyDialog'
+import { apiRequest } from '@/lib/api'
 import { BrandMark, Field } from '@/components/shared'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -11,21 +13,49 @@ import { localDevAccounts, roleLabels, useAuth } from '@/hooks/useAuth'
 export default function Login() {
   const { login } = useAuth()
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const inviteParam = (searchParams.get('invite') || '').toUpperCase()
   const [username, setUsername] = useState('finance')
   const [password, setPassword] = useState('Mingxi123456')
   const [showPassword, setShowPassword] = useState(false)
   const [registerOpen, setRegisterOpen] = useState(false)
   const [queryOpen, setQueryOpen] = useState(false)
+  const [companyOpen, setCompanyOpen] = useState(false)
+  const [allowCompanyCreation, setAllowCompanyCreation] = useState(true)
   const [reapplyUsername, setReapplyUsername] = useState('')
+  const [companyOptions, setCompanyOptions] = useState<Array<{ id: string; name: string }>>([])
+  const [selectedCompanyId, setSelectedCompanyId] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
 
+  useEffect(() => {
+    let alive = true
+    apiRequest<{ allowCompanyCreation: boolean }>('/companies/public-config')
+      .then((cfg) => { if (alive) setAllowCompanyCreation(Boolean(cfg.allowCompanyCreation)) })
+      .catch(() => {})
+    return () => { alive = false }
+  }, [])
+
   const submit = async (event: React.FormEvent) => {
     event.preventDefault()
+    if (companyOptions.length > 0 && !selectedCompanyId) {
+      setError('请先在下拉框中选择本次要登录的公司')
+      return
+    }
     setSubmitting(true)
-    const result = await login(username, password)
+    const result = await login(username, password, selectedCompanyId || undefined)
     setSubmitting(false)
-    if (!result.success) return setError(result.message || '登录失败，请重试。')
+    if (!result.success) {
+      if (result.code === 'COMPANY_SELECTION_REQUIRED' && result.companies?.length) {
+        setCompanyOptions(result.companies)
+        setSelectedCompanyId('')
+        setError('该账号同时属于多家公司，请选择要进入的公司后再点登录。')
+        return
+      }
+      setCompanyOptions([])
+      setSelectedCompanyId('')
+      return setError(result.message || '登录失败，请重试。')
+    }
     setError('')
     navigate('/', { replace: true })
   }
@@ -33,6 +63,8 @@ export default function Login() {
   const chooseAccount = (account: string, presetPassword: string) => {
     setUsername(account)
     setPassword(presetPassword)
+    setCompanyOptions([])
+    setSelectedCompanyId('')
     setError('')
   }
 
@@ -66,25 +98,31 @@ export default function Login() {
           <form onSubmit={submit} className="space-y-4">
             <Field label="登录账号"><div className="relative"><UserRound className="absolute left-3.5 top-3.5 size-4 text-muted-foreground" /><Input autoComplete="username" required value={username} onChange={(event) => setUsername(event.target.value)} className="h-12 bg-white pl-10" placeholder="请输入登录账号" /></div></Field>
             <Field label="登录密码"><div className="relative"><LockKeyhole className="absolute left-3.5 top-3.5 size-4 text-muted-foreground" /><Input autoComplete="current-password" required type={showPassword ? 'text' : 'password'} value={password} onChange={(event) => setPassword(event.target.value)} className="h-12 bg-white pl-10 pr-12" placeholder="请输入登录密码" /><button type="button" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? '隐藏密码' : '显示密码'} className="absolute right-1 top-1 flex size-10 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">{showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}</button></div></Field>
+            {companyOptions.length > 0 && <Field label="选择本次登录的公司"><select aria-label="选择本次登录的公司" value={selectedCompanyId} onChange={(event) => { setSelectedCompanyId(event.target.value); setError('') }} className="h-12 w-full rounded-md border border-input bg-white px-3 text-sm text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring"><option value="" disabled>请选择要进入的公司</option>{companyOptions.map((company) => <option key={company.id} value={company.id}>{company.name}</option>)}</select></Field>}
             {error && <p role="alert" className="rounded-lg bg-rose-50 px-4 py-3 text-sm leading-5 text-rose-800">{error}</p>}
             <Button type="submit" disabled={submitting} className="h-12 w-full">{submitting ? '正在登录…' : '登录工作空间'}<ArrowRight /></Button>
           </form>
 
+          {inviteParam && <div className="mt-3 rounded-xl border border-[#b8d8c2] bg-[#eff8f2] px-4 py-3 text-xs leading-5 text-[#1d563d]">已通过邀请链接识别到公司邀请码 <span className="font-mono font-semibold">{inviteParam}</span>。点击「申请加入公司」可自动带入邀请码，提交后由该公司人事审核。</div>}
+
           <div className="mt-3 flex flex-col gap-2 rounded-xl border border-dashed border-[#b8c9be] bg-white/70 p-3 sm:flex-row sm:items-center sm:justify-between sm:pl-4">
-            <span className="text-xs text-muted-foreground">还没有公司账号或已提交申请？</span>
+            <span className="text-xs text-muted-foreground">新员工加入现有公司（需邀请码）？</span>
             <div className="flex flex-wrap items-center gap-1.5">
               <button type="button" onClick={() => setQueryOpen(true)} className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium text-muted-foreground hover:bg-accent hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><Search className="size-4" />查询申请进度</button>
-              <button type="button" onClick={() => { setReapplyUsername(''); setRegisterOpen(true) }} className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium text-primary hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><UserPlus className="size-4" />申请开通账号（人事审核）</button>
+              <button type="button" onClick={() => { setReapplyUsername(''); setRegisterOpen(true) }} className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-sm font-medium text-primary hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><UserPlus className="size-4" />申请加入公司（人事审核）</button>
             </div>
           </div>
+
+          {allowCompanyCreation && <button type="button" onClick={() => setCompanyOpen(true)} className="mt-2 flex min-h-[64px] w-full cursor-pointer items-center justify-between gap-3 rounded-xl border border-[#c9dfd0] bg-[#f2f8f4] px-4 py-3 text-left transition-colors hover:bg-[#e8f3ec] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><span className="flex items-center gap-3"><span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-[#dfece4] text-primary"><Building2 className="size-5" /></span><span><span className="block text-sm font-semibold text-primary">创建新企业工作空间（刚开始使用）</span><span className="mt-0.5 block text-xs text-muted-foreground">新团队/老板开通自己的公司，创建后自动成为 BOSS 并直接进入</span></span></span><ArrowRight className="size-4 shrink-0 text-primary" /></button>}
 
           <div className="my-7 flex items-center gap-3"><span className="h-px flex-1 bg-border" /><span className="text-xs text-muted-foreground">选择本地数据库测试身份，自动填入账号密码</span><span className="h-px flex-1 bg-border" /></div>
           <div className="space-y-2">
             {localDevAccounts.map((account) => <button type="button" key={account.id} onClick={() => chooseAccount(account.username, account.password)} className={`flex min-h-[68px] w-full cursor-pointer items-center gap-3 rounded-xl border px-4 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${username === account.username ? 'border-[#9fc4ac] bg-[#edf4ef]' : 'border-border bg-[#fcfdfc] hover:bg-accent'}`}><span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#dfece4] font-display text-sm font-semibold text-primary">{account.name.slice(0, 1)}</span><span className="min-w-0 flex-1"><span className="block text-sm font-medium text-ink">{account.name}<span className="ml-2 text-xs font-normal text-primary">{roleLabels[account.role]}</span></span><span className="mt-1 block text-xs text-muted-foreground">{account.description}</span></span><span className="shrink-0 font-mono text-xs text-muted-foreground">{account.username}</span></button>)}
           </div>
           <p className="mt-5 flex gap-2 text-xs leading-5 text-muted-foreground"><ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" />本地数据库测试密码统一为 Mingxi123456。密码规则为最少 6 位且含大小写字母，以 Argon2id 哈希加密存储，登录后由服务端强制校验权限与数据范围。</p>
-          {registerOpen && <RegisterRequestDialog open={registerOpen} initialUsername={reapplyUsername} onOpenChange={setRegisterOpen} onSubmitted={(submitted) => { setUsername(submitted); setPassword(''); setError('') }} />}
+          {registerOpen && <RegisterRequestDialog open={registerOpen} initialUsername={reapplyUsername} initialInviteCode={inviteParam} onOpenChange={setRegisterOpen} onSubmitted={(submitted) => { setUsername(submitted); setPassword(''); setError('') }} />}
           {queryOpen && <QueryRequestStatusDialog open={queryOpen} initialUsername={reapplyUsername || (username !== 'finance' ? username : '')} onOpenChange={setQueryOpen} onGoLogin={(u) => { setUsername(u); setPassword(''); setError('') }} onReapply={(u) => { setReapplyUsername(u); setQueryOpen(false); setRegisterOpen(true) }} />}
+          {companyOpen && <RegisterCompanyDialog open={companyOpen} onOpenChange={setCompanyOpen} onRegistered={(u) => { setUsername(u); setPassword(''); setError('') }} />}
         </div>
       </section>
     </main>

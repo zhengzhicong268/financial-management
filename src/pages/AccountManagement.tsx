@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { Pencil, Plus, ShieldCheck, UserCheck, UserCog, UsersRound } from 'lucide-react'
 import { PasswordInput } from '@/components/PasswordInput'
 import AccountRequestsPanel from '@/components/AccountRequestsPanel'
+import CompanyInviteCard from '@/components/CompanyInviteCard'
 import { toast } from 'sonner'
 import { Field, PageHeader } from '@/components/shared'
 import { Button } from '@/components/ui/button'
@@ -111,6 +112,7 @@ export default function AccountManagement() {
       <div className="p-5"><div className="flex items-center gap-2 text-xs text-muted-foreground"><UserCheck className="size-4 text-primary" />可创建的角色</div><div className="mt-2 text-base font-semibold text-ink">{manageableRoles.map((role) => roleLabels[role]).join('、')}</div></div>
     </section>
 
+    <CompanyInviteCard />
     {(user.role === 'hr' || user.role === 'admin') && <AccountRequestsPanel manageableRoles={manageableRoles} onAccountsChanged={refreshAccounts} />}
 
     <section className="hidden overflow-hidden rounded-2xl border border-border bg-[#fcfdfc] md:block">
