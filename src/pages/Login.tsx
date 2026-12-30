@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router'
-import { ArrowRight, Building2, CheckCircle2, Eye, EyeOff, FileCheck2, LockKeyhole, Search, ShieldCheck, UserPlus, UserRound } from 'lucide-react'
+import { Link, useNavigate, useSearchParams } from 'react-router'
+import { ArrowRight, Building2, CheckCircle2, Download, Eye, EyeOff, FileCheck2, LockKeyhole, Search, ShieldCheck, UserPlus, UserRound } from 'lucide-react'
 import RegisterRequestDialog from '@/components/RegisterRequestDialog'
 import QueryRequestStatusDialog from '@/components/QueryRequestStatusDialog'
 import RegisterCompanyDialog from '@/components/RegisterCompanyDialog'
@@ -102,6 +102,7 @@ export default function Login() {
             {error && <p role="alert" className="rounded-lg bg-rose-50 px-4 py-3 text-sm leading-5 text-rose-800">{error}</p>}
             <Button type="submit" disabled={submitting} className="h-12 w-full">{submitting ? '正在登录…' : '登录工作空间'}<ArrowRight /></Button>
           </form>
+          <Link to="/download" className="mt-3 flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[#c9dfd0] bg-[#f4f9f6] px-4 text-xs font-medium text-primary transition-colors hover:bg-[#e8f3ec]"><Download className="size-4" />下载手机 App / 电脑客户端安装包</Link>
 
           {inviteParam && <div className="mt-3 rounded-xl border border-[#b8d8c2] bg-[#eff8f2] px-4 py-3 text-xs leading-5 text-[#1d563d]">已通过邀请链接识别到公司邀请码 <span className="font-mono font-semibold">{inviteParam}</span>。点击「申请加入公司」可自动带入邀请码，提交后由该公司人事审核。</div>}
 

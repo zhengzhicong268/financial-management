@@ -6,6 +6,7 @@ import { AuthProvider, useAuth } from '@/hooks/useAuth'
 import AppShell from '@/components/AppShell'
 
 const Login = lazy(() => import('@/pages/Login'))
+const DownloadCenter = lazy(() => import('@/pages/DownloadCenter'))
 const Dashboard = lazy(() => import('@/pages/Dashboard'))
 const Invoices = lazy(() => import('@/pages/Invoices'))
 const Expenses = lazy(() => import('@/pages/Expenses'))
@@ -30,6 +31,7 @@ function AppRoutes() {
       {loading ? <div role="status" className="flex min-h-[100dvh] items-center justify-center bg-[#f5f7f6] text-sm text-muted-foreground">正在验证登录状态…</div> : (
       <Routes>
         <Route path="/login" element={user ? <Navigate to="/" replace /> : <Login />} />
+        <Route path="/download" element={<DownloadCenter />} />
         <Route element={user ? <AppShell /> : <Navigate to="/login" replace />}>
           <Route path="/" element={<Dashboard />} />
           <Route path="/invoices" element={<Invoices />} />

@@ -20,6 +20,7 @@ import { CashFlowModule } from './modules/cashflow/cashflow.module'
 import { RequestsModule } from './modules/requests/requests.module'
 import { NotificationsModule } from './modules/notifications/notifications.module'
 import { PayrollModule } from './modules/payroll/payroll.module'
+import { DownloadsModule } from './modules/downloads/downloads.module'
 
 @Module({
   imports: [
@@ -40,6 +41,7 @@ import { PayrollModule } from './modules/payroll/payroll.module'
     NotificationsModule,
     PayrollModule,
     HealthModule,
+    DownloadsModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: AuthGuard },

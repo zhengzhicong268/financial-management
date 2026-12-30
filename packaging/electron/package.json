@@ -1,0 +1,51 @@
+{
+  "name": "mingxi-finance-desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "明晰财务 Windows 桌面客户端（连接自部署服务器）",
+  "main": "main.cjs",
+  "scripts": {
+    "dist": "electron-builder --win nsis --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "^35.1.5",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "com.mingxi.finance.desktop",
+    "productName": "明晰财务",
+    "asar": true,
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "setup.html",
+      "icon.ico",
+      "default-server-url.txt"
+    ],
+    "directories": {
+      "output": "../../downloads"
+    },
+    "win": {
+      "icon": "icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "mingxi-finance-windows-setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "明晰财务",
+      "uninstallDisplayName": "明晰财务"
+    }
+  },
+  "author": "Mingxi"
+}

@@ -22,6 +22,7 @@ const envSchema = z.object({
   BACKUP_OUTPUT_DIR: z.string().optional(),
   AUTO_BACKUP_CONFIG_PATH: z.string().optional(),
   ALLOW_COMPANY_CREATION: z.enum(['true', 'false']).default('true').transform((value) => value === 'true'),
+  DOWNLOAD_PACKAGE_DIR: z.string().optional(),
 })
 
 export type AppEnv = z.infer<typeof envSchema>

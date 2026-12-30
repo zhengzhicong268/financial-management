@@ -323,6 +323,39 @@ Vite 开发端口为 **5173**，已配置 `/api` 代理到 `http://127.0.0.1:300
 - **手机热点客户端隔离**：若电脑连的是手机热点（如 `192.168.43.x` 网段），部分品牌手机热点默认开启客户端隔离（AP Isolation），同热点下的设备之间无法互访。此时请将电脑和手机改连普通 Wi-Fi 路由器，再访问终端打印的局域网地址。
 - 若后端在 `server/.env` 中把 `COOKIE_SECURE` 设为了 `true`，请确认浏览器全部通过上述 `https://` 地址访问（`npm run start:lan-https` 网关会把 `X-Forwarded-Proto: https` 透传给后端）。
 
+### 原生客户端安装包与网页下载中心（Android APK / Windows EXE）
+
+网页内置「下载中心」（公开路由 `/download`，**未登录员工也能直接访问**；登录页按钮与登录后侧边栏底部均有「下载客户端安装包」入口）。页面展示当前服务器地址、可扫码打开的二维码（手机相机/微信扫码进入下载页）、各平台版本、文件大小、构建时间和可复制核对的 SHA-256 校验值。
+
+目前提供两种真实可安装的安装包（**客户端是连接你服务器的轻量外壳，不含本地数据库副本，数据与网页端实时同步**）：
+
+| 平台 | 安装包格式 | 客户端能力 | 构建命令 |
+| --- | --- | --- | --- |
+| Android 8.0+ | `.apk` 原生 WebView 壳（约 50 KB） | 首启预填默认服务器地址可修改、原生相机直拍与相册多选上传（`onShowFileChooser`）、自签名证书弹窗确认信任、顶栏一键刷新/更换服务器 | `npm run build:android` |
+| Windows 10/11 x64 | `.exe` NSIS 安装向导（约 87 MB） | 桌面图标与开始菜单、首启预填服务器地址（菜单 `系统 → 更改服务器地址` 或 `Ctrl+Shift+S` 切换）、自签名证书确认弹窗、中文菜单与刷新快捷键 | `npm run build:windows` |
+
+一键同时构建两个平台：`npm run build:packages`。
+
+**指定安装包默认预填的服务器地址**：默认自动选择本机非虚拟局域网 IPv4 加 `:3443`，也可手动指定：
+```bash
+npm run build:android -- --server-url https://192.168.1.20:3443
+npm run build:windows -- --server-url https://finance.example.com
+```
+
+**构建环境要求**：
+- Windows 安装包：首次构建会自动在 `packaging/electron/` 安装 `electron` 与 `electron-builder`（使用 npmmirror 镜像加速），中间产物放在系统临时目录避免杀软/工作区文件监听锁冲突。若当前终端基于 Electron-as-Node（带 `ELECTRON_RUN_AS_NODE`），脚本会自动下载官方便携版纯净 Node 到 `tools/pure-node/` 执行打包。
+- Android APK：无需 Gradle/Android Studio，直接使用本机 JDK（含 `javac`/`jar`/`keytool`）与 Android SDK（`build-tools` + `platforms/android-*.android.jar`）。通过 `JAVA_HOME` 与 `ANDROID_HOME` 环境变量或 `--java-home` 指定路径；默认自动探测常见安装目录。
+
+**签名与安装提示**：
+- **APK 签名**：首次构建会在 `packaging/android/keystore/mingxi-release.keystore`（已加入 `.gitignore`）生成自签名证书并用密码 `mingxi-local-123456` 签名。可用环境变量 `ANDROID_KEYSTORE_PASS` / `ANDROID_KEY_PASS` 指定自定义密码。**正式分发或开源发布前请换成自己妥善保管的 keystore**——Android 要求同包名后续更新必须使用相同证书签名，换证书会导致旧用户无法覆盖安装（需先卸载重装）。`keytool` 路径在 `JAVA_HOME/bin` 下。
+- **Windows 代码签名**：本地打包未配置商业代码签名证书，双击安装时如出现蓝色 SmartScreen 提示，选择「更多信息 → 仍要运行」即可。已实测 NSIS 静默安装、GUI 正常启动并优雅退出、静默卸载全流程。
+
+**后端下载接口与存放目录**：
+- 安装包及 `downloads/manifest.json` 存放在仓库根目录 `downloads/`（`.gitignore` 已忽略所有安装包二进制，只跟踪目录说明 README），后端提供公开只读接口 `GET /api/v1/downloads/packages`、`GET /api/v1/downloads/android`、`GET /api/v1/downloads/windows`（不含任何业务数据，未构建对应包时返回 404 `PACKAGE_NOT_BUILT`）。
+- 可用 `DOWNLOAD_PACKAGE_DIR` 环境变量自定义存放目录。Docker 生产编排 `docker-compose.prod.yml` 已将宿主机 `./downloads` 只读挂载到容器 `/app/downloads`；Docker 服务器上构建安装包时同样把 `.apk`/`.exe` 和 `manifest.json` 放进该目录即可被网页下载中心识别。
+- 局域网 HTTPS 网关（3443）与 Vite 开发代理会自动把上述 `/api/v1/downloads/*` 请求转发给后端，下载走同源 HTTPS 加密传输。
+- 验证脚本：`node scripts/verify-download-center.mjs`（默认打 `https://127.0.0.1:3443`，可用 `DOWNLOAD_TEST_URL` 覆盖）会实测未登录访问、二维码渲染、两个安装包真实下载并逐字节核对 SHA-256、登录用户侧边栏入口跳转。
+
 ### 手机 PWA（添加到主屏幕，像 App 一样使用）
 
 前端已内置 Web App Manifest、192/512 常规与 maskable 图标、`apple-touch-icon` 和轻量 Service Worker：

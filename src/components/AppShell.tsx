@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { NavLink, Outlet, useNavigate } from 'react-router'
-import { Banknote, Bell, Building2, ChartColumnIncreasing, ChevronDown, ChevronRight, CircleDollarSign, FileCog, FileText, FolderKanban, KeyRound, Landmark, LayoutDashboard, LogOut, Menu, MessageSquarePlus, ReceiptText, Search, Settings2, UserPlus, UserRound, UsersRound, Wallet, WalletCards, Wrench, X } from 'lucide-react'
+import { Link, NavLink, Outlet, useNavigate } from 'react-router'
+import { Banknote, Bell, Building2, ChartColumnIncreasing, ChevronDown, ChevronRight, CircleDollarSign, Download, FileCog, FileText, FolderKanban, KeyRound, Landmark, LayoutDashboard, LogOut, Menu, MessageSquarePlus, ReceiptText, Search, Settings2, UserPlus, UserRound, UsersRound, Wallet, WalletCards, Wrench, X } from 'lucide-react'
 import { BrandMark } from '@/components/shared'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -127,6 +127,7 @@ export default function AppShell() {
         ))}
       </nav>
       <div className="mt-auto shrink-0 px-5 pb-6 pt-2">
+        <Link to="/download" className="mb-2 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.06] px-3 text-xs font-medium text-[#d9e7de] transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#b7dfc5]"><Download className="size-4 shrink-0" />下载客户端安装包</Link>
         <PwaInstallNavButton />
         <div className="rounded-xl border border-white/10 bg-white/[0.04] p-4">
           <div className="flex items-center gap-2 text-xs font-medium text-[#d9e7de]"><Building2 className="size-4" />{settings.companyName}</div>

@@ -39,3 +39,14 @@ test-data/invoice-samples/ground-truth.local.csv
 test-data/invoice-samples/results.local.csv
 test-data/invoice-samples/corrected-results.local.csv
 test-data/invoice-samples/evaluation-report.*
+
+# Client installer build outputs (served by /api/v1/downloads, never committed)
+downloads/*
+!downloads/README.md
+packaging/android/build/
+packaging/android/keystore/
+packaging/electron/node_modules/
+packaging/electron/release/
+packaging/electron/icon.ico
+packaging/electron/default-server-url.txt
+packaging/android/assets/

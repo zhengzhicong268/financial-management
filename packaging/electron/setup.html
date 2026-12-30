@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>连接服务器 - 明晰财务</title>
+    <style>
+      * { box-sizing: border-box; }
+      body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; background: #f5f7f6; font-family: "Microsoft YaHei", system-ui, sans-serif; color: #1b2b23; }
+      .card { width: 480px; max-width: 92vw; background: #fff; border: 1px solid #dfe6e1; border-radius: 20px; padding: 36px; box-shadow: 0 16px 40px rgba(23, 63, 49, 0.06); }
+      .brand { display: flex; align-items: center; gap: 14px; }
+      .mark { width: 46px; height: 46px; border-radius: 13px; background: #173f31; color: #b7dfc5; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 22px; }
+      h1 { margin: 0; font-size: 24px; color: #173f31; }
+      .sub { margin: 4px 0 0; font-size: 13px; color: #6b7d72; }
+      p.desc { margin: 24px 0 18px; font-size: 14px; line-height: 1.7; color: #4e6257; }
+      label { display: block; font-size: 14px; font-weight: 600; margin-bottom: 8px; }
+      input { width: 100%; height: 48px; border: 1px solid #c8d4cc; border-radius: 10px; padding: 0 14px; font-size: 15px; font-family: Consolas, monospace; outline: none; }
+      input:focus { border-color: #176344; box-shadow: 0 0 0 3px rgba(23, 99, 68, 0.12); }
+      .hint { font-size: 12px; color: #6b7d72; line-height: 1.7; margin: 10px 0 22px; }
+      button { width: 100%; height: 48px; border: 0; border-radius: 10px; background: #176344; color: #fff; font-size: 16px; font-weight: 600; cursor: pointer; }
+      button:hover { background: #135238; }
+      #error { margin-top: 18px; background: #fff1f2; color: #9f1239; border: 1px solid #fecdd3; padding: 12px 14px; border-radius: 10px; font-size: 13px; line-height: 1.6; display: none; }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <div class="brand">
+        <div class="mark">明</div>
+        <div>
+          <h1>明晰财务</h1>
+          <p class="sub">Windows 桌面客户端 · 连接公司服务器</p>
+        </div>
+      </div>
+      <p class="desc">桌面客户端直接连接公司部署的财务服务器，所有数据实时保存在公司数据库中。首次使用请确认服务器地址。</p>
+      <label for="url">服务器地址</label>
+      <input id="url" type="text" placeholder="https://192.168.1.20:3443" />
+      <div class="hint">支持局域网地址（如 https://电脑IP:3443）或公网 HTTPS 域名地址。若只填 IP 和端口会自动补全 https://。连接后可通过顶部菜单「系统 → 更改服务器地址」修改。</div>
+      <button id="connectBtn" type="button">连接并进入系统</button>
+      <div id="error"></div>
+    </main>
+    <script>
+      const input = document.getElementById('url')
+      const btn = document.getElementById('connectBtn')
+      const errorBox = document.getElementById('error')
+      const params = new URLSearchParams(location.search)
+      if (params.get('error')) {
+        errorBox.textContent = params.get('error')
+        errorBox.style.display = 'block'
+      }
+      window.mingxiDesktop.getServerConfig().then((cfg) => {
+        input.value = cfg.serverUrl || cfg.defaultServerUrl || ''
+      })
+      const submit = async () => {
+        btn.disabled = true
+        btn.textContent = '正在连接…'
+        errorBox.style.display = 'none'
+        try {
+          await window.mingxiDesktop.connectServer(input.value)
+        } catch (err) {
+          errorBox.textContent = '连接失败：' + (err.message || String(err))
+          errorBox.style.display = 'block'
+          btn.disabled = false
+          btn.textContent = '连接并进入系统'
+        }
+      }
+      btn.addEventListener('click', submit)
+      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') submit() })
+    </script>
+  </body>
+</html>
