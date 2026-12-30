@@ -174,4 +174,10 @@ const withNewCsrf = await fetch(`${baseURL}/api/v1/expenses`, { method: 'POST', 
 assert(withNewCsrf.status === 201, '使用 /auth/me 新签发的 csrfToken 提交失败')
 void csrfCreate
 
+// 8. 列表返回归属人/上传人真实姓名，支撑按人名搜索与审批详情展示
+const empExpList = await smEmp1.call('GET', '/expenses')
+assert(empExpList.json.find((e) => e.id === expenseId)?.ownerName === '冒烟员工一', `费用列表未返回归属人姓名 ownerName：${JSON.stringify(empExpList.json.find((e) => e.id === expenseId))}`)
+const empInvList = await smEmp1.call('GET', '/invoices')
+assert(empInvList.json.find((i) => i.id === invoiceId)?.creatorName === '冒烟员工一', `发票列表未返回上传人姓名 creatorName：${JSON.stringify(empInvList.json.find((i) => i.id === invoiceId))}`)
+
 console.log(`API_LEDGER_SMOKE_PASS checks=${checks} company=${boot.json.company.name} invoice=${invoiceId} paidReimbursement=${rid}`)

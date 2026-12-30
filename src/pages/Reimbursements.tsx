@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { ArrowRight, CheckCircle2, Download, FileText, Landmark, Plus, Search, ShieldCheck, XCircle } from 'lucide-react'
+import { ArrowRight, CheckCircle2, Download, FileText, Landmark, Plus, ShieldCheck, XCircle } from 'lucide-react'
 import { toast } from 'sonner'
 import { PageHeader, EmptyState, Field, StatusPill } from '@/components/shared'
 import { Button } from '@/components/ui/button'
@@ -8,6 +8,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
 import { Input } from '@/components/ui/input'
 import ReimbursementDialog from '@/components/ReimbursementDialog'
+import { SearchInput } from '@/components/SearchInput'
+import { AttachmentPreviewCard } from '@/components/AttachmentPreviewCard'
 import { useFinance } from '@/hooks/useFinanceData'
 import { useAuth } from '@/hooks/useAuth'
 import { downloadCsv, money, reimbursementAmount, statusAction } from '@/lib/finance'
@@ -30,7 +32,7 @@ export default function Reimbursements() {
   const [paymentConfirmed, setPaymentConfirmed] = useState(false)
   const query = searchParams.get('q') || ''
   const setQuery = (value: string) => setSearchParams(value ? { q: value } : {})
-  const filtered = useMemo(() => reimbursements.filter((item) => (tab === '全部' || item.status === tab) && `${item.title}${item.claimant}${item.status}`.toLowerCase().includes(query.toLowerCase())).sort((a, b) => b.submitDate.localeCompare(a.submitDate)), [reimbursements, tab, query])
+  const filtered = useMemo(() => reimbursements.filter((item) => (tab === '全部' || item.status === tab) && `${item.title}${item.claimant}${item.status}${item.invoiceIds.map((id) => invoices.find((inv) => inv.id === id)?.sellerName || '').join('')}`.toLowerCase().includes(query.toLowerCase())).sort((a, b) => b.submitDate.localeCompare(a.submitDate)), [reimbursements, tab, query, invoices])
   const total = filtered.reduce((sum, item) => sum + reimbursementAmount(item, expenses), 0)
 
   const isApprover = Boolean(user && ['finance', 'boss'].includes(user.role))
@@ -101,7 +103,7 @@ export default function Reimbursements() {
     <div className="mb-5 flex gap-3 rounded-xl border border-[#dfd7c8] bg-[#faf7f1] px-4 py-3 text-sm leading-6 text-[#665845]"><Landmark className="mt-1 size-4 shrink-0 text-[#9a7546]" /><p><strong className="font-medium text-[#514534]">打款方式为线下登记：</strong>本系统不连接银行 App，也不会自动转账。财务需先在企业网银或银行 App 完成付款，再登记日期和流水号；当前身份为 {roleLabel}。</p></div>
 
     <section className="mb-5 flex flex-col gap-3 rounded-2xl border border-border bg-[#fcfdfc] p-4 md:flex-row md:items-center">
-      <div className="relative flex-1"><Search className="absolute left-3 top-3.5 size-4 text-muted-foreground" /><Input aria-label="搜索报销单" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索报销单、报销人或状态" className="h-11 bg-white pl-9" /></div>
+      <SearchInput ariaLabel="搜索报销单" value={query} onChange={setQuery} placeholder="搜索报销单、报销人、发票销售方或状态" className="flex-1" />
       <div className="shrink-0 text-sm text-muted-foreground">当前合计 <span className="ml-1 font-mono text-base font-semibold text-ink">{money(total)}</span></div>
     </section>
     <div className="mb-5 flex gap-1 overflow-x-auto rounded-xl bg-[#e9eeeb] p-1">{tabs.map((item) => <button type="button" key={item} onClick={() => setTab(item)} className={`min-h-11 flex-1 cursor-pointer whitespace-nowrap rounded-lg px-4 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${tab === item ? 'bg-white text-primary shadow-sm' : 'text-muted-foreground hover:text-ink'}`}>{item}<span className="ml-1.5 font-mono text-xs">{item === '全部' ? reimbursements.length : reimbursements.filter((reimbursement) => reimbursement.status === item).length}</span></button>)}</div>
@@ -117,7 +119,22 @@ export default function Reimbursements() {
         {selected && <><DialogHeader><DialogTitle className="pr-8 font-display text-xl">{selected.title}</DialogTitle><DialogDescription>报销单号 {selected.code || selected.id}</DialogDescription></DialogHeader>
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#f3f7f4] p-4"><div><div className="text-xs text-muted-foreground">报销金额</div><div className="mt-1 font-mono text-2xl font-semibold text-primary">{money(reimbursementAmount(selected, expenses))}</div></div><StatusPill status={selected.status} /></div>
           <div className="grid grid-cols-2 gap-4 text-sm"><div><div className="text-xs text-muted-foreground">报销人</div><div className="mt-1.5 text-ink">{selected.claimant}</div></div><div><div className="text-xs text-muted-foreground">申请日期</div><div className="mt-1.5 text-ink">{selected.submitDate}</div></div></div>
-          <div><h3 className="text-sm font-semibold text-ink">费用与票据</h3><div className="mt-2 divide-y divide-border rounded-xl border border-border px-3">{selected.expenseIds.map((id) => { const expense = expenses.find((item) => item.id === id); if (!expense) return null; const invoice = invoices.find((item) => item.id === expense.invoiceId); return <div key={id} className="flex items-center gap-3 py-3 text-sm"><span className="min-w-0 flex-1"><span className="block truncate font-medium text-ink">{expense.title}</span><span className="mt-1 block text-xs text-muted-foreground">{expense.category} · {invoice ? `发票 ${invoice.number}` : '未关联发票'}</span></span><span className="font-mono text-ink">{money(expense.amount)}</span></div>})}</div></div>
+          <div><h3 className="text-sm font-semibold text-ink">费用与发票明细（审批无需切换页面）</h3><div className="mt-2 space-y-3">{selected.expenseIds.map((id) => {
+            const expense = expenses.find((item) => item.id === id)
+            if (!expense) return null
+            const invoice = invoices.find((item) => item.id === expense.invoiceId)
+            return <div key={id} className="rounded-xl border border-border p-4">
+              <div className="flex items-center justify-between gap-3 text-sm"><span className="min-w-0 flex-1 font-medium text-ink">{expense.title}<span className="ml-2 text-xs font-normal text-muted-foreground">{expense.category}{expense.ownerName ? ` · ${expense.ownerName}` : ''}</span></span><span className="shrink-0 font-mono font-semibold text-ink">{money(expense.amount)}</span></div>
+              {invoice ? <div className="mt-3 rounded-lg bg-[#f7faf8] p-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2"><span className="font-semibold text-primary">关联发票：{invoice.sellerName}</span><StatusPill status={invoice.status} /></div>
+                <dl className="mt-2 grid gap-x-4 gap-y-2 text-muted-foreground sm:grid-cols-2">
+                  {[['发票号码', invoice.number], ['开票日期', invoice.date], ['销售方名称', invoice.sellerName], ['销售方税号', invoice.sellerTaxId || '未填写'], ['购买方名称', invoice.buyerName], ['购买方税号', invoice.buyerTaxId || '未填写'], ['价税合计', money(invoice.amount)], ['税额', money(invoice.taxAmount)]].map(([label, value]) => <div key={label} className="min-w-0"><dt className="text-[11px] text-muted-foreground/80">{label}</dt><dd className={`mt-0.5 break-all text-ink ${label.includes('号') ? 'font-mono' : ''}`}>{value}</dd></div>)}
+                </dl>
+                {invoice.notes && <p className="mt-2 text-xs text-muted-foreground">发票说明：{invoice.notes}</p>}
+                <AttachmentPreviewCard attachments={invoice.attachments} bare />
+              </div> : <p className="mt-2 text-xs text-muted-foreground">该笔费用未关联发票（无票支出）</p>}
+            </div>
+          })}{selected.expenseIds.length === 0 && <p className="rounded-lg bg-[#f5f7f6] p-3 text-xs text-muted-foreground">当前报销单下没有关联费用明细。</p>}</div></div>
           {selected.note && <div className="rounded-lg bg-[#f5f7f6] p-3 text-sm leading-6 text-muted-foreground">{selected.note}</div>}
           {selected.payment && <div className="rounded-xl border border-[#c9dfd0] bg-[#f1f7f3] p-4"><div className="flex items-center gap-2 text-sm font-semibold text-primary"><ShieldCheck className="size-4" />线下打款登记</div><div className="mt-3 grid gap-3 text-sm sm:grid-cols-2"><div><div className="text-xs text-muted-foreground">实际转账日期</div><div className="mt-1 text-ink">{selected.payment.paymentDate}</div></div><div><div className="text-xs text-muted-foreground">付款方式</div><div className="mt-1 text-ink">{selected.payment.paymentMethod}</div></div><div><div className="text-xs text-muted-foreground">银行流水号</div><div className="mt-1 break-all font-mono text-xs text-ink">{selected.payment.transactionReference || '未填写'}</div></div><div><div className="text-xs text-muted-foreground">登记人</div><div className="mt-1 text-ink">{selected.payment.confirmedBy}</div></div></div></div>}
           <div><h3 className="text-sm font-semibold text-ink">处理记录</h3><ol className="mt-3 space-y-0">{selected.history.map((history, index) => <li key={`${history.status}-${index}`} className="relative flex gap-3 pb-5 last:pb-0"><span className={`mt-1 flex size-5 shrink-0 items-center justify-center rounded-full ${history.status === '已驳回' ? 'bg-rose-100 text-rose-700' : 'bg-[#e2efe6] text-primary'}`}>{history.status === '已驳回' ? <XCircle className="size-3.5" /> : <CheckCircle2 className="size-3.5" />}</span><div className="min-w-0 flex-1 border-b border-border pb-4 text-sm last:border-0"><div className="flex flex-wrap justify-between gap-2"><span className="font-medium text-ink">{history.note}</span><span className="text-xs text-muted-foreground">{history.date}</span></div><div className="mt-1 text-xs text-muted-foreground">{history.status}</div></div></li>)}</ol></div>

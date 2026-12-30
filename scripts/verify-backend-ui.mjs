@@ -194,6 +194,8 @@ try {
   const downloadPath = await download.path()
   assert(download.suggestedFilename() === 'invoice.pdf' && Boolean(downloadPath), `下载文件名异常：${download.suggestedFilename()}`)
   pass('原文件下载回环成功（浏览器文件名与内容一致）')
+  await fin.page.keyboard.press('Escape')
+  await fin.page.getByRole('dialog').waitFor({ state: 'hidden' })
 
   // 9. 会话恢复丢 CSRF（关标签页重开场景）与 CSRF 失效自动重试场景
   await emp.page.evaluate(() => sessionStorage.removeItem('mingxi-csrf-token-v1'))
@@ -216,6 +218,90 @@ try {
   await emp.page.getByText('费用已记录到数据库').waitFor({ timeout: 15000 })
   assert(await emp.page.getByText('安全校验失败').count() === 0, 'CSRF 失效自动重试过程中出现了安全校验报错提示')
   pass('CSRF token 被外部轮换失效后，前端自动刷新令牌并无感重试成功，无需用户干预')
+
+  // 10. 报销审批详情直接内嵌完整发票票面信息（无需切换页面）
+  await fin.page.getByRole('link', { name: '报销管理' }).click()
+  await fin.page.getByRole('heading', { level: 1, name: '报销管理' }).waitFor()
+  await fin.page.locator('button', { has: fin.page.getByText(targetTitle, { exact: true }) }).first().click()
+  const detailDialog = fin.page.getByRole('dialog')
+  await detailDialog.getByText('费用与发票明细（审批无需切换页面）').waitFor()
+  assert(await detailDialog.getByText(invNumber, { exact: true }).count() > 0, `审批详情缺少发票号码 ${invNumber}`)
+  assert(await detailDialog.getByText(seller, { exact: true }).count() > 0, `审批详情缺少销售方名称 ${seller}`)
+  assert(await detailDialog.getByText('销售方税号', { exact: true }).count() > 0, '审批详情缺少销售方税号字段')
+  pass('报销审批详情直接展示关联发票完整票面信息（号码、销售方与税号等），无需切换页面')
+  await fin.page.keyboard.press('Escape')
+  await detailDialog.waitFor({ state: 'hidden' })
+
+  // 10b. 带原件的发票进入报销后，审批详情内可直接预览 PDF 原票且嵌套弹窗互不干扰
+  await fin.page.getByRole('link', { name: '发票管理' }).click()
+  const pdfReimbTitle = `原件审批报销${Math.floor(10000 + Math.random() * 89999)}`
+  await fin.page.locator('tr', { hasText: '上海测试印刷服务有限公司' }).first().getByRole('button', { name: '发起报销' }).click()
+  await fin.page.getByLabel('报销单名称').fill(pdfReimbTitle)
+  await fin.page.getByRole('dialog').getByRole('button', { name: '创建报销单' }).click()
+  await fin.page.getByText('报销单已创建').waitFor({ timeout: 15000 }).catch(() => {})
+  await fin.page.getByRole('link', { name: '报销管理' }).click()
+  await fin.page.locator('button', { has: fin.page.getByText(pdfReimbTitle, { exact: true }) }).first().click()
+  const attDialog = fin.page.getByRole('dialog')
+  await attDialog.getByText('费用与发票明细（审批无需切换页面）').waitFor()
+  await attDialog.getByText('上海测试印刷服务有限公司', { exact: true }).first().waitFor()
+  await attDialog.getByRole('button', { name: '在线查看' }).first().click()
+  await fin.page.locator('iframe[title="原始发票 PDF 预览"]').waitFor({ timeout: 10000 })
+  await fin.page.getByRole('button', { name: '关闭预览' }).click()
+  await fin.page.locator('iframe[title="原始发票 PDF 预览"]').waitFor({ state: 'hidden' })
+  const outerReimbDialog = fin.page.locator('[role="dialog"][data-state="open"]', { hasText: '费用与发票明细（审批无需切换页面）' })
+  await outerReimbDialog.waitFor({ state: 'visible', timeout: 10000 })
+  pass('审批详情内可直接在线查看关联发票的 PDF 原票，关闭预览后审批详情保持打开')
+  await outerReimbDialog.getByRole('button', { name: 'Close' }).click()
+  await outerReimbDialog.waitFor({ state: 'hidden' })
+
+  // 11. 按人员姓名搜索费用与 Ctrl+K 全局搜索
+  await fin.page.getByRole('link', { name: '费用记录' }).click()
+  await fin.page.getByRole('heading', { level: 1, name: '费用记录' }).waitFor()
+  await fin.page.getByLabel('搜索费用').fill('林知夏')
+  const personRow = fin.page.locator('tr', { hasText: '会话恢复CSRF测试费用' }).first()
+  await personRow.waitFor({ timeout: 10000 })
+  assert((await personRow.innerText()).includes('林知夏'), '按姓名搜索出的费用行未显示归属人姓名')
+  pass('费用记录支持按归属人姓名搜索，并在列表中显示归属人姓名')
+  await fin.page.keyboard.press('Control+k')
+  const globalDialog = fin.page.getByRole('dialog')
+  await globalDialog.getByText('全局搜索').waitFor()
+  await globalDialog.locator('input').fill('林知夏')
+  await globalDialog.getByText('会话恢复CSRF测试费用', { exact: true }).first().waitFor({ timeout: 10000 })
+  pass('Ctrl+K 全局搜索支持按人员姓名检索费用并显示归属人')
+  await fin.page.keyboard.press('Escape')
+  await globalDialog.waitFor({ state: 'hidden' })
+
+  // 12. 拼音输入法组合期间不被 URL 参数重设打断，上屏后才触发搜索（回归 ddada'cda'che 重复字 bug）
+  await fin.page.getByRole('link', { name: '发票管理' }).click()
+  await fin.page.getByRole('heading', { level: 1, name: '发票管理' }).waitFor()
+  const searchBox = fin.page.getByLabel('搜索发票')
+  await searchBox.click()
+  const compositionTrace = await searchBox.evaluate(async (el) => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+    el.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: '' }))
+    await sleep(40)
+    const steps = []
+    for (const text of ['d', 'dd', 'dda', 'ddad', 'ddada']) {
+      setter.call(el, text)
+      el.dispatchEvent(new InputEvent('input', { bubbles: true, cancelable: true, data: text, inputType: 'insertCompositionText', isComposing: true }))
+      await sleep(40)
+      steps.push({ value: el.value, q: new URLSearchParams(window.location.search).get('q') || '' })
+    }
+    setter.call(el, '打车')
+    el.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '打车' }))
+    el.dispatchEvent(new InputEvent('input', { bubbles: true, cancelable: true, data: '打车', inputType: 'insertText', isComposing: false }))
+    await sleep(80)
+    return { steps, finalValue: el.value, finalQ: new URLSearchParams(window.location.search).get('q') || '' }
+  })
+  assert(JSON.stringify(compositionTrace.steps.map((s) => s.value)) === JSON.stringify(['d', 'dd', 'dda', 'ddad', 'ddada']), `组合草稿序列异常：${JSON.stringify(compositionTrace.steps)}`)
+  for (const step of compositionTrace.steps) {
+    assert(step.q === '', `拼音组合未完成就触发了 URL 搜索：${JSON.stringify(step)}`)
+  }
+  assert(compositionTrace.steps.at(-1).value === 'ddada', `拼音组合中途草稿被重置（复现旧 bug）：${JSON.stringify(compositionTrace.steps)}`)
+  assert(compositionTrace.finalValue === '打车' && compositionTrace.finalQ === '打车', `上屏后未正确提交中文关键词：${JSON.stringify(compositionTrace)}`)
+  await fin.page.getByLabel('搜索发票').fill('')
+  pass('拼音输入法组合期间只维护本地草稿、不被 URL 重设打断，compositionend 上屏后一次性搜索中文')
 
   const allErrors = [...fin.errors, ...emp.errors, ...boss.errors, ...adm.errors]
   assert(allErrors.length === 0, `浏览器运行期异常：${allErrors.join(' | ')}`)

@@ -49,6 +49,7 @@ export interface Invoice {
   status: InvoiceStatus
   reimbursementId?: string
   source: 'PDF文字层' | '图片OCR' | 'XML解析' | '手工录入' | '演示数据'
+  creatorName?: string
   fileName: string
   attachments?: InvoiceAttachmentMeta[]
   notes: string
@@ -67,6 +68,7 @@ export interface Expense {
   invoiceId?: string
   reimbursementId?: string
   ownerUserId?: string
+  ownerName?: string
   notes: string
   createdAt: string
 }

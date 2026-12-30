@@ -5,6 +5,7 @@ import { BrandMark } from '@/components/shared'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { useFinance } from '@/hooks/useFinanceData'
+import { useImeInput } from '@/hooks/useImeInput'
 import { useAuth } from '@/hooks/useAuth'
 import { cn, } from '@/lib/utils'
 import { money, monthLabel, currentMonth } from '@/lib/finance'
@@ -28,6 +29,7 @@ export default function AppShell() {
   const [searchOpen, setSearchOpen] = useState(false)
   const [noticesOpen, setNoticesOpen] = useState(false)
   const [query, setQuery] = useState('')
+  const imeSearch = useImeInput(query, setQuery)
   const navigate = useNavigate()
 
   useEffect(() => {
@@ -44,8 +46,8 @@ export default function AppShell() {
   const results = useMemo(() => {
     const normalized = query.trim().toLowerCase()
     if (!normalized) return []
-    const invoiceResults = invoices.filter((item) => `${item.sellerName}${item.number}${item.notes}`.toLowerCase().includes(normalized)).slice(0, 4).map((item) => ({ id: item.id, title: item.sellerName, subtitle: `发票 · ${item.number} · ${money(item.amount)}`, to: `/invoices?q=${encodeURIComponent(item.number)}` }))
-    const expenseResults = expenses.filter((item) => `${item.title}${item.vendor}${item.category}`.toLowerCase().includes(normalized)).slice(0, 4).map((item) => ({ id: item.id, title: item.title, subtitle: `费用 · ${item.category} · ${money(item.amount)}`, to: `/expenses?q=${encodeURIComponent(item.title)}` }))
+    const invoiceResults = invoices.filter((item) => `${item.sellerName}${item.number}${item.notes}${item.creatorName || ''}`.toLowerCase().includes(normalized)).slice(0, 4).map((item) => ({ id: item.id, title: item.sellerName, subtitle: `发票 · ${item.number} · ${money(item.amount)}${item.creatorName ? ` · ${item.creatorName}` : ''}`, to: `/invoices?q=${encodeURIComponent(item.number)}` }))
+    const expenseResults = expenses.filter((item) => `${item.title}${item.vendor}${item.category}${item.ownerName || ''}`.toLowerCase().includes(normalized)).slice(0, 4).map((item) => ({ id: item.id, title: item.title, subtitle: `费用 · ${item.category} · ${money(item.amount)}${item.ownerName ? ` · ${item.ownerName}` : ''}`, to: `/expenses?q=${encodeURIComponent(item.title)}` }))
     const reimbursementResults = reimbursements.filter((item) => `${item.title}${item.claimant}${item.status}`.toLowerCase().includes(normalized)).slice(0, 4).map((item) => ({ id: item.id, title: item.title, subtitle: `报销 · ${item.claimant} · ${item.status}`, to: `/reimbursements?q=${encodeURIComponent(item.title)}` }))
     return [...invoiceResults, ...expenseResults, ...reimbursementResults].slice(0, 8)
   }, [query, invoices, expenses, reimbursements])
@@ -132,11 +134,11 @@ export default function AppShell() {
         <DialogContent className="top-[15%] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-xl">
           <DialogHeader className="border-b border-border p-5 pb-4">
             <DialogTitle className="font-display">全局搜索</DialogTitle>
-            <DialogDescription>搜索公司名、发票号码、费用用途或报销单。</DialogDescription>
+            <DialogDescription>支持搜索人员姓名（归属人/报销人）、公司名、发票号码、费用用途或报销单。</DialogDescription>
           </DialogHeader>
-          <div className="flex items-center gap-3 border-b border-border px-5"><Search className="size-5 text-muted-foreground" /><input autoFocus value={query} onChange={(event) => setQuery(event.target.value)} placeholder="输入关键词" className="h-14 w-full bg-transparent text-base outline-none placeholder:text-muted-foreground" /></div>
+          <div className="flex items-center gap-3 border-b border-border px-5"><Search className="size-5 text-muted-foreground" /><input autoFocus {...imeSearch} placeholder="输入人名、公司名或票号关键词" className="h-14 w-full bg-transparent text-base outline-none placeholder:text-muted-foreground" /></div>
           <div className="max-h-80 overflow-y-auto p-2">
-            {!query && <p className="px-3 py-8 text-center text-sm text-muted-foreground">例如：云枢、差旅、发票号码</p>}
+            {!query && <p className="px-3 py-8 text-center text-sm text-muted-foreground">例如：林知夏、云枢、差旅、发票号码</p>}
             {query && results.length === 0 && <p className="px-3 py-8 text-center text-sm text-muted-foreground">没有找到相关记录，请换个关键词。</p>}
             {results.map((result) => <button key={result.id} type="button" onClick={() => { navigate(result.to); setSearchOpen(false); setQuery('') }} className="flex min-h-16 w-full cursor-pointer items-center justify-between rounded-lg px-3 py-2 text-left hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><span><span className="block text-sm font-medium text-ink">{result.title}</span><span className="mt-1 block break-all text-xs text-muted-foreground">{result.subtitle}</span></span><ChevronRight className="ml-3 size-4 shrink-0 text-muted-foreground" /></button>)}
           </div>

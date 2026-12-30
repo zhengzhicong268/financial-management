@@ -78,7 +78,7 @@ function activeInvoiceLinks(invoice: InvoiceWithLinks) {
   )
 }
 
-function serializeInvoice(invoice: InvoiceWithLinks) {
+function serializeInvoice(invoice: InvoiceWithLinks, creatorName = '') {
   const derived = deriveInvoiceStatus(activeInvoiceLinks(invoice))
   const linkedFiles = invoice.attachments.map((link) => serializeAttachmentMeta(link.attachment))
   return {
@@ -102,11 +102,12 @@ function serializeInvoice(invoice: InvoiceWithLinks) {
     notes: invoice.notes,
     ...(invoice.rawText ? { rawText: invoice.rawText } : {}),
     createdById: invoice.createdById,
+    creatorName,
     createdAt: invoice.createdAt.toISOString(),
   }
 }
 
-function serializeExpense(expense: ExpenseWithItems) {
+function serializeExpense(expense: ExpenseWithItems, ownerName = '') {
   const reimbursementId = deriveExpenseReimbursementId(expense.items)
   return {
     id: expense.id,
@@ -120,6 +121,7 @@ function serializeExpense(expense: ExpenseWithItems) {
     ...(reimbursementId ? { reimbursementId } : {}),
     notes: expense.notes,
     ownerUserId: expense.ownerUserId,
+    ownerName,
     createdAt: expense.createdAt.toISOString(),
   }
 }
@@ -281,7 +283,8 @@ export class LedgerService {
       include: invoiceInclude,
       orderBy: [{ invoiceDate: 'desc' }, { createdAt: 'desc' }],
     })
-    return rows.map(serializeInvoice)
+    const names = await this.namesMap(this.prisma, rows.map((row) => row.createdById))
+    return rows.map((row) => serializeInvoice(row, names.get(row.createdById) || ''))
   }
 
   async createInvoice(auth: AuthContext, input: CreateInvoiceInput, requestId?: string) {
@@ -328,7 +331,7 @@ export class LedgerService {
       await this.audit(tx, auth, 'invoice.create', 'Invoice', row.id, undefined, { number, amount: input.amount, sellerName: input.sellerName, duplicate: Boolean(existing) }, requestId)
       return row
     })
-    return { invoice: serializeInvoice(created), duplicate: Boolean(existing) }
+    return { invoice: serializeInvoice(created, auth.name), duplicate: Boolean(existing) }
   }
 
   async updateInvoice(auth: AuthContext, id: string, input: UpdateInvoiceInput, requestId?: string) {
@@ -373,7 +376,8 @@ export class LedgerService {
       })
     })
     await this.audit(this.prisma, auth, 'invoice.update', 'Invoice', id, { amount: centsToYuan(current.amountCents), number: current.invoiceNumber }, { amount: centsToYuan(updated.amountCents), number: updated.invoiceNumber }, requestId)
-    return serializeInvoice(updated)
+    const creatorNames = await this.namesMap(this.prisma, [updated.createdById])
+    return serializeInvoice(updated, creatorNames.get(updated.createdById) || '')
   }
 
   async deleteInvoice(auth: AuthContext, id: string, requestId?: string) {
@@ -402,7 +406,8 @@ export class LedgerService {
       include: expenseInclude,
       orderBy: [{ expenseDate: 'desc' }, { createdAt: 'desc' }],
     })
-    return rows.map(serializeExpense)
+    const ownerNames = await this.namesMap(this.prisma, rows.map((row) => row.ownerUserId))
+    return rows.map((row) => serializeExpense(row, ownerNames.get(row.ownerUserId) || ''))
   }
 
   private async assertInvoiceLinkAllowed(db: DbOrTx, auth: AuthContext, invoiceId?: string | null) {
@@ -441,7 +446,8 @@ export class LedgerService {
       await this.audit(tx, auth, 'expense.create', 'Expense', row.id, undefined, { title: input.title, amount: input.amount, ownerUserId }, requestId)
       return row
     })
-    return serializeExpense(created)
+    const ownerNames = await this.namesMap(this.prisma, [created.ownerUserId])
+    return serializeExpense(created, ownerNames.get(created.ownerUserId) || '')
   }
 
   async updateExpense(auth: AuthContext, id: string, input: UpdateExpenseInput, requestId?: string) {
@@ -471,7 +477,8 @@ export class LedgerService {
       include: expenseInclude,
     })
     await this.audit(this.prisma, auth, 'expense.update', 'Expense', id, { title: current.title, amount: centsToYuan(current.amountCents) }, { title: updated.title, amount: centsToYuan(updated.amountCents) }, requestId)
-    return serializeExpense(updated)
+    const ownerNames = await this.namesMap(this.prisma, [updated.ownerUserId])
+    return serializeExpense(updated, ownerNames.get(updated.ownerUserId) || '')
   }
 
   async deleteExpense(auth: AuthContext, id: string, requestId?: string) {

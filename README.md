@@ -51,6 +51,9 @@
 - 多笔费用可合并为报销单，支持待提交、审批中、待打款、已报销和已驳回等状态。
 - 发票与费用状态随报销进度同步更新，驳回后可以重新整理。
 - 提供月度总览、近六个月趋势、类别与供应商分析、报销人汇总。
+- 报销详情（审批查看时）直接内嵌每笔关联发票的完整票面信息（发票号码、开票日期、购销双方名称与税号、价税合计、税额）和原始发票卡片，财务/BOSS 可在审批弹窗内直接在线预览或下载 PDF/图片原票，无需切回「发票管理」。
+- 支持按人员姓名搜索：发票列表匹配上传人、费用列表匹配归属人、报销列表匹配报销人与关联发票销售方；`Ctrl+K` 全局搜索同样支持按姓名检索并显示归属人。
+- 搜索框针对中文拼音输入法做了防拆字优化（`useImeInput`）：拼音组合期间只更新输入框本地草稿、不写 URL `?q=` 参数，候选词上屏（`compositionend`）后才一次性触发筛选，避免受控重渲染把拼音串拆断成 `ddada'cda'che` 之类的重复字符。
 - 支持全局搜索、CSV 导出和 JSON 备份恢复。
 
 ### 数据库登录与角色
@@ -145,7 +148,7 @@ Vite 开发端口为 **5173**，已配置 `/api` 代理到 `http://127.0.0.1:300
 | `npm run dev` | 启动前端开发服务器（5173，`/api` 代理到 3000） |
 | `npm run build` | 前端 TypeScript 检查与生产构建 |
 | `npm run lint` | 根目录 ESLint（含前端脚本，后端独立检查） |
-| `npm run test:e2e` | 一键执行一次性测试库 + 后端(3001) + HTTP 冒烟(60 项) + 浏览器 E2E(18 组)，自动清理临时库 |
+| `npm run test:e2e` | 一键执行一次性测试库 + 后端(3001) + HTTP 冒烟(62 项) + 浏览器 E2E(23 组)，自动清理临时库 |
 | `npm run test:parser` | 发票字段解析器单元回归测试（需已安装 `server/` 依赖；仅含虚构数据） |
 | `server/` 下 `npm test` | 后端单元测试（权限、CSRF、密码、报销状态机与金额校验） |
 | `server/` 下 `npm run test:db` | 后端真实 PostgreSQL 集成测试（约束、状态同步、隔离与防重） |
@@ -201,7 +204,7 @@ Vite 开发端口为 **5173**，已配置 `/api` 代理到 `http://127.0.0.1:300
 - 附件切换 S3/MinIO 对象存储、杀毒引擎扫描与短时签名外链（当前为服务器本地磁盘存储 + 扩展名白名单/文件魔数/XXE 拦截 + 会话权限下载）、服务端 OCR Worker；
 - 公网 HTTPS 部署、登录限流（Redis）、消息推送、定时备份恢复演练；负数/红字发票仍不支持。
 
-本机环境实测信息：Docker Desktop 位于 `E:\Docker\Docker`（Engine `29.10.2`、Compose `5.8.1`，WSL 数据目录 `E:\Docker\WslData`），开发容器 `mingxi-postgres-dev` 运行 PostgreSQL 16 并映射 `127.0.0.1:5432`。2026-12-29 实测通过：两次迁移部署、类型检查与构建、20 项后端单元测试、4 项真实 PostgreSQL 集成测试、60 项真实 HTTP 冒烟断言和 18 组 Playwright 浏览器端到端场景（2026-12-30 复核附件与 CSRF 会话恢复链路通过）。若拉取镜像遇到 Docker Hub 超时，镜像代理导入方法见 [`server/README.md`](./server/README.md)。
+本机环境实测信息：Docker Desktop 位于 `E:\Docker\Docker`（Engine `29.10.2`、Compose `5.8.1`，WSL 数据目录 `E:\Docker\WslData`），开发容器 `mingxi-postgres-dev` 运行 PostgreSQL 16 并映射 `127.0.0.1:5432`。2026-12-29 实测通过：两次迁移部署、类型检查与构建、20 项后端单元测试、4 项真实 PostgreSQL 集成测试、62 项真实 HTTP 冒烟断言和 23 组 Playwright 浏览器端到端场景（2026-12-30 复核审批内嵌票面、人名搜索与拼音输入法组合搜索通过）（2026-12-30 复核附件与 CSRF 会话恢复链路通过）。若拉取镜像遇到 Docker Hub 超时，镜像代理导入方法见 [`server/README.md`](./server/README.md)。
 
 ## 测试与质量检查
 
@@ -222,8 +225,8 @@ npm run test:e2e
 ```
 
 `npm run test:e2e` 会在 PostgreSQL 容器中创建一次性 `mingxi_e2e_*` 数据库并执行迁移，在本机 `3001` 启动测试后端、`5174` 启动测试前端代理，依次运行：
-1. `server/scripts/smoke-ledger.mjs`：真实 HTTP 冒烟（60 项断言：bootstrap 与登录、CSRF/权限、正负金额与税号校验、员工隔离、报销全链路、防重复打款与防重复入单、驳回释放、admin 只读、企业设置权限、CSRF 轮换与 `/auth/me` 重新签发，以及附件魔数/XXE 拦截、SHA-256 去重、跨员工附件下载隔离）；
-2. `scripts/verify-backend-ui.mjs`：Playwright 浏览器端到端（18 组场景：真实姓名、刷新保持会话、手工录票自动关联费用、报销状态回写、员工并行上下文隔离、BOSS 审批不可打款、财务登记打款后统计精确增加、admin 建号与业务录入被拒提示、真实 PDF 原文件上传持久化与详情页在线预览及下载回环、清空 sessionStorage 恢复会话后直接提交、CSRF 被外部轮换后无感刷新重试、无浏览器运行期异常）。
+1. `server/scripts/smoke-ledger.mjs`：真实 HTTP 冒烟（62 项断言（含归属人/上传人姓名返回）：bootstrap 与登录、CSRF/权限、正负金额与税号校验、员工隔离、报销全链路、防重复打款与防重复入单、驳回释放、admin 只读、企业设置权限、CSRF 轮换与 `/auth/me` 重新签发，以及附件魔数/XXE 拦截、SHA-256 去重、跨员工附件下载隔离、费用 ownerName 与发票 creatorName 返回）；
+2. `scripts/verify-backend-ui.mjs`：Playwright 浏览器端到端（23 组场景：真实姓名、刷新保持会话、手工录票自动关联费用、报销状态回写、员工并行上下文隔离、BOSS 审批不可打款、财务登记打款后统计精确增加、admin 建号与业务录入被拒提示、真实 PDF 原文件上传持久化与详情页在线预览及下载回环、清空 sessionStorage 恢复会话后直接提交、CSRF 被外部轮换后无感刷新重试、审批详情内嵌完整票面、审批弹窗内在线预览 PDF 原票且关闭预览不误关外层弹窗、按姓名搜索费用与 Ctrl+K 全局搜索、拼音输入法组合期间不改 URL 且上屏后正确提交中文关键词、无浏览器运行期异常）。
 
 测试完成后脚本会自动关闭测试子进程并删除一次性测试库，不触碰 `mingxi_dev` 开发数据。Windows 默认使用 `C:\Program Files\Google\Chrome\Application\chrome.exe`，其他环境可用 `CHROME_PATH` 指定浏览器路径。
 
