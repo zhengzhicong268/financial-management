@@ -85,6 +85,25 @@ const exp = await smEmp1.call('POST', '/expenses', { date: '2026-12-29', title: 
 assert(exp.status === 201, `创建费用失败：${exp.text}`)
 const expenseId = exp.json.id
 
+// 2b. 重复发票在提交层硬拦截（跨员工不可见同样拦截、数电票忽略代码、改号撞车拦截、并发只成功一笔）
+const dupByOtherEmp = await smEmp2.call('POST', '/invoices', { number: invNo, date: '2026-12-29', buyerName: '明晰E2E测试有限公司', sellerName: '另一员工重复上传', amount: 456.78 })
+assert(dupByOtherEmp.status === 409 && dupByOtherEmp.json.error?.code === 'DUPLICATE_INVOICE', `跨员工重复发票未被后端拦截：${dupByOtherEmp.text}`)
+const dupByFinance = await finance.call('POST', '/invoices', { number: invNo, code: '', date: '2026-12-29', buyerName: '明晰E2E测试有限公司', sellerName: '财务重复上传', amount: 456.78 })
+assert(dupByFinance.status === 409 && dupByFinance.json.error?.code === 'DUPLICATE_INVOICE', `财务重复提交发票未被拦截：${dupByFinance.text}`)
+const num20 = `25${String(Math.floor(100000000000000000 + Math.random() * 89999999999999999)).slice(0, 18)}`
+const inv20 = await smEmp1.call('POST', '/invoices', { number: num20, code: '111', date: '2026-12-29', buyerName: '明晰E2E测试有限公司', sellerName: '数电票测试方', amount: 88 })
+assert(inv20.status === 201, `创建 20 位数电票失败：${inv20.text}`)
+const dup20 = await smEmp1.call('POST', '/invoices', { number: num20, code: '999', date: '2026-12-29', buyerName: '明晰E2E测试有限公司', sellerName: '数电票不同代码重复', amount: 88 })
+assert(dup20.status === 409 && dup20.json.error?.code === 'DUPLICATE_INVOICE', `20 位数电票不同代码仍重复入库：${dup20.text}`)
+const otherInvNo = `6${String(Math.floor(10000000 + Math.random() * 89999999))}`.slice(0, 8)
+const invB = await smEmp1.call('POST', '/invoices', { number: otherInvNo, date: '2026-12-29', buyerName: '明晰E2E测试有限公司', sellerName: '另一张正常票', amount: 50 })
+assert(invB.status === 201, `创建第二张发票用于改号测试失败：${invB.text}`)
+const patchDup = await smEmp1.call('PATCH', `/invoices/${invB.json.invoice.id}`, { number: invNo })
+assert(patchDup.status === 409 && patchDup.json.error?.code === 'DUPLICATE_INVOICE', `修改发票号码撞已有票号未被拦截：${patchDup.text}`)
+const raceNo = `8${String(Math.floor(10000000 + Math.random() * 89999999))}`.slice(0, 8)
+const raceResults = await Promise.all([1, 2].map(() => smEmp1.call('POST', '/invoices', { number: raceNo, date: '2026-12-29', buyerName: '明晰E2E测试有限公司', sellerName: '并发查重测试', amount: 19.9 })))
+assert(raceResults.filter((r) => r.status === 201).length === 1 && raceResults.filter((r) => r.status === 409).length === 1, `并发提交同一发票未恰好成功一笔：${raceResults.map((r) => r.status).join(',')}`)
+
 assert((await smEmp2.call('GET', '/expenses')).json.length === 0, '员工二看到了员工一的费用')
 assert((await smEmp2.call('GET', '/invoices')).json.length === 0, '员工二看到了员工一的发票')
 assert((await smEmp2.call('PATCH', `/expenses/${expenseId}`, { amount: 1 })).status === 403, '员工二可越权修改员工一费用')
@@ -179,5 +198,21 @@ const empExpList = await smEmp1.call('GET', '/expenses')
 assert(empExpList.json.find((e) => e.id === expenseId)?.ownerName === '冒烟员工一', `费用列表未返回归属人姓名 ownerName：${JSON.stringify(empExpList.json.find((e) => e.id === expenseId))}`)
 const empInvList = await smEmp1.call('GET', '/invoices')
 assert(empInvList.json.find((i) => i.id === invoiceId)?.creatorName === '冒烟员工一', `发票列表未返回上传人姓名 creatorName：${JSON.stringify(empInvList.json.find((i) => i.id === invoiceId))}`)
+
+// 9. 全员自助修改密码：原密码校验、长度校验、其他会话注销、当前会话保留、新旧密码登录切换
+const smEmp1Second = new Client()
+const secondLogin = await smEmp1Second.call('POST', '/auth/login', { username: smokeLogins[0].username, password })
+smEmp1Second.csrf = secondLogin.json.csrfToken
+assert(secondLogin.status === 200 || secondLogin.status === 201, '员工一第二个会话登录失败')
+const wrongCur = await smEmp1.call('POST', '/auth/change-password', { currentPassword: 'wrong-password-999', newPassword: 'NewPassSmoke2026xyz' })
+assert(wrongCur.status === 403 && wrongCur.json.error?.code === 'CURRENT_PASSWORD_INVALID', `当前密码错误未被拦截：${wrongCur.text}`)
+const shortNew = await smEmp1.call('POST', '/auth/change-password', { currentPassword: password, newPassword: 'short123' })
+assert(shortNew.status === 400, `少于 12 位的新密码未被拒绝：${shortNew.status}`)
+const okChange = await smEmp1.call('POST', '/auth/change-password', { currentPassword: password, newPassword: 'NewPassSmoke2026xyz' })
+assert(okChange.status === 200 || okChange.status === 201, `员工自助改密失败：${okChange.text}`)
+assert((await smEmp1Second.call('GET', '/auth/me')).status === 401, '改密后其他设备会话未被注销')
+assert((await smEmp1.call('GET', '/auth/me')).status === 200, '改密后当前设备会话被误注销')
+assert((await new Client().call('POST', '/auth/login', { username: smokeLogins[0].username, password })).status === 401, '改密后旧密码仍可登录')
+assert([200, 201].includes((await new Client().call('POST', '/auth/login', { username: smokeLogins[0].username, password: 'NewPassSmoke2026xyz' })).status), '改密后新密码无法登录')
 
 console.log(`API_LEDGER_SMOKE_PASS checks=${checks} company=${boot.json.company.name} invoice=${invoiceId} paidReimbursement=${rid}`)

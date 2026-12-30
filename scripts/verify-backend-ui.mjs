@@ -303,7 +303,71 @@ try {
   await fin.page.getByLabel('搜索发票').fill('')
   pass('拼音输入法组合期间只维护本地草稿、不被 URL 重设打断，compositionend 上屏后一次性搜索中文')
 
-  const allErrors = [...fin.errors, ...emp.errors, ...boss.errors, ...adm.errors]
+  // 13. 录入页面遇到重复发票显示红色警告并禁用提交（不再允许黄字提醒后提交）
+  await fin.page.getByRole('link', { name: '发票管理' }).click()
+  await fin.page.getByRole('heading', { level: 1, name: '发票管理' }).waitFor()
+  await fin.page.getByRole('button', { name: '上传发票' }).click()
+  await fin.page.getByRole('button', { name: '手动录入' }).click()
+  await fin.page.getByLabel('发票号码').fill(invNumber)
+  await fin.page.getByLabel('销售方名称').fill('前端重复拦截测试供应商')
+  await fin.page.getByLabel('价税合计').fill('100')
+  await fin.page.getByLabel('税额').fill('0')
+  const dupDialog = fin.page.getByRole('dialog')
+  const dupAlert = dupDialog.locator('[role="alert"]', { hasText: '重复发票拦截' })
+  await dupAlert.waitFor({ timeout: 10000 })
+  assert((await dupAlert.innerText()).includes(invNumber), '重复发票红色警告未展示已存在的票号信息')
+  const blockedSubmit = dupDialog.getByRole('button', { name: '重复发票不可提交' })
+  assert(await blockedSubmit.isDisabled(), '重复发票的提交按钮未被禁用')
+  pass('录入页面对重复发票显示红色拦截警告并禁用提交按钮')
+  await dupDialog.getByRole('button', { name: 'Close' }).click()
+  await dupDialog.waitFor({ state: 'hidden' })
+
+  // 14. 普通成员（员工等全员可用）在右上角菜单自助修改密码，其他会话被注销、新密码可登录
+  const pwdUser = await newPageWithWatch('pwdUser')
+  await login(pwdUser.page, newUsername, '界面测试员工')
+  // 先登录一个第二会话（稍后应被改密注销）
+  const secondSession = await browser.newContext()
+  const secondPage = await secondSession.newPage()
+  await login(secondPage, newUsername, '界面测试员工')
+  await pwdUser.page.getByRole('button', { name: /打开账号菜单/ }).click()
+  await pwdUser.page.getByRole('menuitem', { name: '修改密码' }).click()
+  const pwdDialog = pwdUser.page.getByRole('dialog')
+  await pwdDialog.getByRole('heading', { name: '修改登录密码' }).waitFor()
+  const newSecret = `Mx${Math.floor(1000000000 + Math.random() * 8999999999)}abc`
+  await pwdDialog.getByLabel('当前密码').fill('WrongCurrentPass999')
+  await pwdDialog.getByPlaceholder('至少 12 位').fill(newSecret)
+  await pwdDialog.getByPlaceholder('再次输入新密码').fill(newSecret)
+  await pwdDialog.getByRole('button', { name: '确认修改密码' }).click()
+  await pwdDialog.locator('[role="alert"]', { hasText: '当前密码不正确' }).waitFor({ timeout: 10000 })
+  pass('修改密码时原密码输入错误被后端拒绝并在弹窗内红字提示')
+
+  await pwdDialog.getByLabel('当前密码').fill('Mingxi123456')
+  await pwdDialog.getByRole('button', { name: '确认修改密码' }).click()
+  await pwdUser.page.getByText('密码已修改，其他已登录设备已退出').first().waitFor({ timeout: 15000 })
+  await pwdDialog.waitFor({ state: 'hidden' })
+  await pwdUser.page.reload({ waitUntil: 'networkidle' })
+  await pwdUser.page.locator('header').getByText('界面测试员工', { exact: true }).waitFor()
+  await secondPage.goto(`${baseURL}/login`, { waitUntil: 'networkidle' })
+  // secondSession 的 Cookie 已在改密后被服务端吊销；访问业务接口应返回 401
+  const secondStatus = await secondPage.evaluate(() => fetch('/api/v1/auth/me').then((r) => r.status))
+  assert(secondStatus === 401, `改密后第二会话未被吊销（HTTP ${secondStatus}）`)
+  pass('员工自助修改密码成功，当前设备保持登录且其他已登录设备会话被立即注销')
+
+  const freshContext = await browser.newContext()
+  const freshPage = await freshContext.newPage()
+  await freshPage.goto(`${baseURL}/login`, { waitUntil: 'networkidle' })
+  const oldLoginRetry = await freshPage.evaluate(async (u) => {
+    const r = await fetch('/api/v1/auth/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ username: u, password: 'Mingxi123456' }) })
+    return r.status
+  }, newUsername)
+  assert(oldLoginRetry === 401, `改密后旧密码仍可登录（HTTP ${oldLoginRetry}）`)
+  await freshPage.getByLabel('登录账号').fill(newUsername)
+  await freshPage.getByLabel('登录密码').fill(newSecret)
+  await freshPage.getByRole('button', { name: /登录工作空间/ }).click()
+  await freshPage.getByRole('heading', { level: 1, name: /财务总览/ }).waitFor({ timeout: 15000 })
+  pass('改密后旧密码登录被拒绝（401），新密码可正常登录系统')
+
+  const allErrors = [...fin.errors, ...emp.errors, ...boss.errors, ...adm.errors, ...pwdUser.errors]
   assert(allErrors.length === 0, `浏览器运行期异常：${allErrors.join(' | ')}`)
   console.log(`BACKEND_UI_E2E_PASS checks=${checks.length}`)
 } catch (error) {

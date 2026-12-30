@@ -60,7 +60,10 @@ export function statusAction(status: ReimbursementStatus) {
 }
 
 export function invoiceKey(invoice: Pick<Invoice, 'number' | 'code'>) {
-  return `${invoice.code || '数电票'}-${invoice.number}`.replace(/\s/g, '')
+  const number = (invoice.number || '').replace(/\s/g, '')
+  const code = (invoice.code || '').replace(/\s/g, '')
+  // 与后端判重规则完全一致：20 位数电票号码全局唯一（代码留空或误填也视为同一张），传统票按代码+号码
+  return number.length === 20 ? `num20:${number}` : `code:${code}|num:${number}`
 }
 
 export function downloadCsv(filename: string, headers: string[], rows: (string | number)[][]) {

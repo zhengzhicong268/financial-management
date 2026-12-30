@@ -195,6 +195,30 @@ export class LedgerService {
     return map
   }
 
+  /** 提交层硬拦截重复发票：数电票（20 位号码）只看号码，传统发票按发票代码+号码判重；用事务咨询锁防并发同时入库。 */
+  private async assertNoDuplicateInvoice(db: DbOrTx, companyId: string, number: string, code: string, excludeId?: string) {
+    const cleanNumber = number.replace(/\s/g, '')
+    const cleanCode = code.replace(/\s/g, '')
+    const keyMaterial = `${companyId}:${cleanNumber.length === 20 ? `n:${cleanNumber}` : `c:${cleanCode}|n:${cleanNumber}`}`
+    await db.$queryRaw`SELECT 1 AS locked FROM (SELECT pg_advisory_xact_lock(hashtextextended(${keyMaterial}, 0))) AS advisory_lock`
+    const existing = await db.invoice.findFirst({
+      where: {
+        companyId,
+        deletedAt: null,
+        ...(excludeId ? { id: { not: excludeId } } : {}),
+        ...(cleanNumber.length === 20 ? { invoiceNumber: cleanNumber } : { invoiceCode: cleanCode, invoiceNumber: cleanNumber }),
+      },
+      select: { id: true, invoiceNumber: true, invoiceDate: true, sellerName: true, amountCents: true, createdById: true },
+    })
+    if (!existing) return
+    const names = await this.namesMap(db, [existing.createdById])
+    const creatorName = names.get(existing.createdById) || '其他同事'
+    throw new ConflictException({
+      code: 'DUPLICATE_INVOICE',
+      message: `重复发票拦截：发票号码 ${existing.invoiceNumber} 已录入系统（开票日期 ${dateOnlyString(existing.invoiceDate)}，销售方：${existing.sellerName || '未填写'}，金额 ¥${centsToYuan(existing.amountCents)}，录入人：${creatorName}），不允许重复提交入账。`,
+    })
+  }
+
   private async serializeManyReimbursements(db: DbOrTx, items: ReimbursementFull[]) {
     const confirmerIds = items.flatMap((r) => r.paymentRegistrations.map((p) => p.confirmedById))
     const names = await this.namesMap(db, confirmerIds)
@@ -291,14 +315,8 @@ export class LedgerService {
     this.requireBusinessWriter(auth)
     const code = (input.code || '').replace(/\s/g, '')
     const number = input.number.replace(/\s/g, '')
-    const duplicateWhere = number.length === 20
-      ? { invoiceNumber: number }
-      : { invoiceCode: code, invoiceNumber: number }
-    const existing = await this.prisma.invoice.findFirst({
-      where: { companyId: auth.companyId, deletedAt: null, ...duplicateWhere },
-      select: { id: true },
-    })
     const created = await this.prisma.$transaction(async (tx) => {
+      await this.assertNoDuplicateInvoice(tx, auth.companyId, number, code)
       const validAttachmentIds = await this.validateAttachmentIds(tx, auth, input.attachmentIds || [])
       const firstFile = validAttachmentIds.length
         ? await tx.attachment.findUnique({ where: { id: validAttachmentIds[0] }, select: { originalFilename: true } })
@@ -328,10 +346,10 @@ export class LedgerService {
         },
         include: invoiceInclude,
       })
-      await this.audit(tx, auth, 'invoice.create', 'Invoice', row.id, undefined, { number, amount: input.amount, sellerName: input.sellerName, duplicate: Boolean(existing) }, requestId)
+      await this.audit(tx, auth, 'invoice.create', 'Invoice', row.id, undefined, { number, amount: input.amount, sellerName: input.sellerName, duplicate: false }, requestId)
       return row
     })
-    return { invoice: serializeInvoice(created, auth.name), duplicate: Boolean(existing) }
+    return { invoice: serializeInvoice(created, auth.name), duplicate: false }
   }
 
   async updateInvoice(auth: AuthContext, id: string, input: UpdateInvoiceInput, requestId?: string) {
@@ -345,6 +363,9 @@ export class LedgerService {
       throw new ConflictException({ code: 'INVOICE_IN_REIMBURSEMENT', message: '发票已关联报销单，请先驳回或删除对应报销单后再修改' })
     }
     const updated = await this.prisma.$transaction(async (tx) => {
+      const nextNumber = (input.number !== undefined ? input.number : current.invoiceNumber).replace(/\s/g, '')
+      const nextCode = (input.code !== undefined ? input.code : current.invoiceCode).replace(/\s/g, '')
+      await this.assertNoDuplicateInvoice(tx, auth.companyId, nextNumber, nextCode, id)
       if (input.attachmentIds !== undefined) {
         const validAttachmentIds = await this.validateAttachmentIds(tx, auth, input.attachmentIds)
         await tx.invoiceAttachment.deleteMany({ where: { invoiceId: id } })
@@ -355,8 +376,8 @@ export class LedgerService {
       return tx.invoice.update({
       where: { id: current.id },
       data: {
-        ...(input.number !== undefined ? { invoiceNumber: input.number } : {}),
-        ...(input.code !== undefined ? { invoiceCode: input.code } : {}),
+        ...(input.number !== undefined ? { invoiceNumber: nextNumber } : {}),
+        ...(input.code !== undefined ? { invoiceCode: nextCode } : {}),
         ...(input.date !== undefined ? { invoiceDate: dateToUtcMidnight(input.date) } : {}),
         ...(input.type !== undefined ? { invoiceType: input.type } : {}),
         ...(input.buyerName !== undefined ? { buyerName: input.buyerName } : {}),

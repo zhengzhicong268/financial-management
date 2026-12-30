@@ -43,7 +43,7 @@ function CreateAccountDialog({ roles, onClose, onCreate }: { roles: UserRole[]; 
               {roles.map((role) => <option key={role} value={role}>{roleLabels[role]}</option>)}
             </select>
           </Field>
-          <Field label="初始密码" hint="至少 12 位（后端安全策略），用户后续可由有权限的管理者重置。"><Input required type="password" minLength={12} autoComplete="new-password" value={form.password} onChange={(event) => setForm((current) => ({ ...current, password: event.target.value }))} className="h-11" /></Field>
+          <Field label="初始密码" hint="至少 12 位（后端安全策略），成员可在右上角菜单自行改密，也可由有权限的管理者重置。"><Input required type="password" minLength={12} autoComplete="new-password" value={form.password} onChange={(event) => setForm((current) => ({ ...current, password: event.target.value }))} className="h-11" /></Field>
           {error && <p role="alert" className="rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-800">{error}</p>}
           <DialogFooter><Button type="button" variant="outline" onClick={onClose} className="h-11">取消</Button><Button type="submit" disabled={submitting} className="h-11"><Plus />{submitting ? '创建中…' : '创建账号'}</Button></DialogFooter>
         </form>

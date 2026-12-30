@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react'
-import { Check, FileText, Image, LoaderCircle, ScanText, ShieldCheck, UploadCloud } from 'lucide-react'
+import { Check, FileText, Image, LoaderCircle, ScanText, ShieldAlert, ShieldCheck, UploadCloud } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Field } from '@/components/shared'
 import { useFinance } from '@/hooks/useFinanceData'
-import { categories, invoiceKey, normalizeTaxId } from '@/lib/finance'
+import { categories, invoiceKey, money, normalizeTaxId } from '@/lib/finance'
 import { emptyInvoiceDraft, extractInvoiceFile, parseInvoiceText } from '@/lib/ocr'
 import { cn } from '@/lib/utils'
 import type { InvoiceDraft } from '@/types'
@@ -87,7 +87,7 @@ export default function InvoiceUploadDialog({ open, onOpenChange }: Props) {
     toast.success('已根据文字重新提取字段，请核对')
   }
 
-  const duplicate = draft.number && invoices.some((item) => invoiceKey(item) === invoiceKey(draft))
+  const duplicateInvoice = draft.number.trim() ? invoices.find((item) => invoiceKey(item) === invoiceKey(draft)) : undefined
   const taxMismatch = draft.buyerTaxId && normalizeTaxId(draft.buyerTaxId) !== normalizeTaxId(settings.taxId)
   const nameMismatch = draft.buyerName && draft.buyerName.trim() !== settings.companyName.trim()
   const keyFieldChecks = [
@@ -107,6 +107,9 @@ export default function InvoiceUploadDialog({ open, onOpenChange }: Props) {
     event.preventDefault()
     setError('')
     if (!/^\d{8}$|^\d{20}$/.test(draft.number)) return setError('请输入 8 位传统发票号码或 20 位数电票号码')
+    if (duplicateInvoice) {
+      return setError(`重复发票拦截：发票号码 ${duplicateInvoice.number} 已录入系统，不能重复提交入账。`)
+    }
     if (!draft.sellerName.trim()) return setError('请填写销售方公司名称')
     if (!draft.buyerName.trim()) return setError('请填写购买方公司名称')
     if (!draft.date) return setError('请选择开票日期')
@@ -138,7 +141,7 @@ export default function InvoiceUploadDialog({ open, onOpenChange }: Props) {
           return
         }
       }
-      toast.success(result.duplicate ? '发票已保存到数据库，注意核对重复提醒' : createExpense ? '发票与费用已保存到数据库并关联' : '发票已保存到数据库')
+      toast.success(createExpense ? '发票与费用已保存到数据库并关联' : '发票已保存到数据库')
       onOpenChange(false)
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : '保存发票失败，请重试')
@@ -200,15 +203,19 @@ export default function InvoiceUploadDialog({ open, onOpenChange }: Props) {
             </div>
           </div>
           {showRawText && <div><div className="mb-2 flex items-center justify-between"><span className="text-sm font-medium">识别原文（可粘贴发票文字后重新提取）</span><Button type="button" variant="outline" onClick={reparseRawText} className="h-10">重新提取字段</Button></div><textarea value={draft.rawText} onChange={(event) => setField('rawText', event.target.value)} rows={7} className="w-full resize-y rounded-lg border border-input bg-background p-3 font-mono text-xs leading-5 outline-none focus-visible:ring-2 focus-visible:ring-ring" /></div>}
-          {(duplicate || taxMismatch || nameMismatch) && <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-            {duplicate && <p>检测到相同发票代码与号码，保存后请在发票列表中复核是否重复。</p>}
+          {duplicateInvoice && <div role="alert" className="rounded-xl border-2 border-rose-400 bg-rose-50 p-4 text-sm text-rose-900">
+            <p className="flex items-center gap-2 font-semibold"><ShieldAlert className="size-5 shrink-0 text-rose-600" />重复发票拦截：该发票已录入系统，禁止重复提交</p>
+            <p className="mt-2 text-xs leading-5 text-rose-800">发票号码 <span className="font-mono font-semibold">{duplicateInvoice.number}</span> 已存在记录：销售方「{duplicateInvoice.sellerName || '未填写'}」 · 开票日期 {duplicateInvoice.date} · 价税合计 {money(duplicateInvoice.amount)} · 上传人 {duplicateInvoice.creatorName || '未知'}。</p>
+            <p className="mt-1 text-xs leading-5 text-rose-800">请勿重复入账或报销。如果原记录有误，请联系财务在「发票管理」中核对处理；如果是号码识别错误，请修改成正确的发票号码。</p>
+          </div>}
+          {(taxMismatch || nameMismatch) && <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
             {taxMismatch && <p>购买方税号与企业设置“{settings.taxId}”不一致，请检查是否识别错误或抬头开错。</p>}
             {nameMismatch && <p>购买方名称与企业设置“{settings.companyName}”不一致，请对照原票确认。</p>}
           </div>}
           {error && <p role="alert" className="rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-800">{error}</p>}
           <div className="flex flex-col gap-3 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">
             <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm text-ink"><input type="checkbox" checked={createExpense} onChange={(event) => setCreateExpense(event.target.checked)} className="size-4 accent-[#176344]" /><span className="flex items-center gap-1.5"><Check className="size-4 text-primary" />同时新增一笔关联费用</span></label>
-            <div className="flex gap-2"><Button type="button" variant="outline" onClick={() => setStage('upload')} className="h-11">重新选择</Button><Button type="submit" disabled={submitting} className="h-11 px-5">{submitting ? (selectedFile ? '正在上传原票并保存…' : '正在保存…') : '确认并保存'}</Button></div>
+            <div className="flex gap-2"><Button type="button" variant="outline" onClick={() => setStage('upload')} className="h-11">重新选择</Button><Button type="submit" disabled={submitting || Boolean(duplicateInvoice)} className="h-11 px-5">{submitting ? (selectedFile ? '正在上传原票并保存…' : '正在保存…') : duplicateInvoice ? '重复发票不可提交' : '确认并保存'}</Button></div>
           </div>
         </form>}
       </DialogContent>

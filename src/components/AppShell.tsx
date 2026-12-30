@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router'
-import { Bell, Building2, ChartColumnIncreasing, ChevronDown, ChevronRight, CircleDollarSign, FileText, LayoutDashboard, LogOut, Menu, ReceiptText, Search, Settings2, UserRound, UsersRound, WalletCards, X } from 'lucide-react'
+import { Bell, Building2, ChartColumnIncreasing, ChevronDown, ChevronRight, CircleDollarSign, FileText, KeyRound, LayoutDashboard, LogOut, Menu, ReceiptText, Search, Settings2, UserRound, UsersRound, WalletCards, X } from 'lucide-react'
 import { BrandMark } from '@/components/shared'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { useFinance } from '@/hooks/useFinanceData'
 import { useImeInput } from '@/hooks/useImeInput'
 import { useAuth } from '@/hooks/useAuth'
+import ChangePasswordDialog from '@/components/ChangePasswordDialog'
 import { cn, } from '@/lib/utils'
 import { money, monthLabel, currentMonth } from '@/lib/finance'
 
@@ -28,6 +29,7 @@ export default function AppShell() {
   const [mobileOpen, setMobileOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [noticesOpen, setNoticesOpen] = useState(false)
+  const [passwordOpen, setPasswordOpen] = useState(false)
   const [query, setQuery] = useState('')
   const imeSearch = useImeInput(query, setQuery)
   const navigate = useNavigate()
@@ -122,6 +124,7 @@ export default function AppShell() {
                 <DropdownMenuLabel><span className="block text-sm text-ink">{user?.name}</span><span className="mt-1 block text-xs font-normal text-muted-foreground">@{user?.username} · {roleLabel}</span></DropdownMenuLabel>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={() => navigate('/settings')} className="min-h-11 cursor-pointer"><UserRound />个人与企业设置</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setPasswordOpen(true)} className="min-h-11 cursor-pointer"><KeyRound />修改密码</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => { void logout().finally(() => navigate('/login', { replace: true })) }} className="min-h-11 cursor-pointer text-rose-700 focus:text-rose-700"><LogOut />退出登录</DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -155,6 +158,8 @@ export default function AppShell() {
           </div>
         </DialogContent>
       </Dialog>
+
+      {passwordOpen && <ChangePasswordDialog open={passwordOpen} onOpenChange={setPasswordOpen} />}
     </div>
   )
 }
