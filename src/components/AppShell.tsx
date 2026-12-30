@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router'
-import { Bell, Building2, ChartColumnIncreasing, ChevronDown, ChevronRight, CircleDollarSign, FileText, KeyRound, LayoutDashboard, LogOut, Menu, ReceiptText, Search, Settings2, UserRound, UsersRound, WalletCards, X } from 'lucide-react'
+import { Bell, Building2, ChartColumnIncreasing, ChevronDown, ChevronRight, CircleDollarSign, FileText, KeyRound, LayoutDashboard, LogOut, Menu, ReceiptText, Search, Settings2, UserPlus, UserRound, UsersRound, WalletCards, X } from 'lucide-react'
 import { BrandMark } from '@/components/shared'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { useFinance } from '@/hooks/useFinanceData'
 import { useImeInput } from '@/hooks/useImeInput'
 import { useAuth } from '@/hooks/useAuth'
+import { apiRequest } from '@/lib/api'
 import ChangePasswordDialog from '@/components/ChangePasswordDialog'
 import { cn, } from '@/lib/utils'
 import { money, monthLabel, currentMonth } from '@/lib/finance'
@@ -33,6 +34,29 @@ export default function AppShell() {
   const [query, setQuery] = useState('')
   const imeSearch = useImeInput(query, setQuery)
   const navigate = useNavigate()
+  const canReviewRequests = Boolean(user && ['hr', 'admin'].includes(user.role))
+  const [pendingRequests, setPendingRequests] = useState<Array<{ id: string; username: string; name: string; note: string }>>([])
+
+  const loadPendingRequests = useCallback(async () => {
+    if (!canReviewRequests) return
+    try {
+      const rows = await apiRequest<Array<{ id: string; username: string; name: string; note: string }>>('/account-requests?status=PENDING')
+      setPendingRequests(rows)
+    } catch { /* 网络波动时保留上次结果 */ }
+  }, [canReviewRequests])
+
+  useEffect(() => {
+    if (!canReviewRequests) return
+    const kickoff = window.setTimeout(() => { void loadPendingRequests() }, 0)
+    const listener = () => { void loadPendingRequests() }
+    window.addEventListener('mingxi:refresh-account-requests', listener)
+    const timer = window.setInterval(() => { void loadPendingRequests() }, 45000)
+    return () => {
+      window.clearTimeout(kickoff)
+      window.removeEventListener('mingxi:refresh-account-requests', listener)
+      window.clearInterval(timer)
+    }
+  }, [canReviewRequests, loadPendingRequests])
 
   useEffect(() => {
     const listener = (event: KeyboardEvent) => {
@@ -56,7 +80,8 @@ export default function AppShell() {
 
   const pending = reimbursements.filter((item) => ['审批中', '待打款'].includes(item.status))
   const issueCount = invoices.filter((item) => item.buyerTaxId && item.buyerTaxId !== settings.taxId).length
-  const noticeCount = settings.reminderEnabled ? pending.length + issueCount : 0
+  // 财务预算/异常提醒受 reminderEnabled 控制；人事待审核账号申请属于人事岗位待办，独立计入角标
+  const noticeCount = (settings.reminderEnabled ? pending.length + issueCount : 0) + (canReviewRequests ? pendingRequests.length : 0)
 
   const navContent = (
     <>
@@ -108,9 +133,9 @@ export default function AppShell() {
               <span className="flex items-center gap-2"><Search className="size-4" /><span className="hidden md:inline">搜索发票、费用或报销</span></span>
               <kbd className="hidden rounded border border-border bg-[#f5f7f6] px-1.5 py-0.5 font-sans text-xs text-muted-foreground md:inline">Ctrl K</kbd>
             </button>
-            <button type="button" onClick={() => setNoticesOpen(true)} aria-label={`待办提醒 ${noticeCount} 条`} className="relative flex size-11 cursor-pointer items-center justify-center rounded-lg text-ink hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <button type="button" onClick={() => { void loadPendingRequests(); setNoticesOpen(true) }} aria-label={`待办提醒 ${noticeCount} 条`} className="relative flex size-11 cursor-pointer items-center justify-center rounded-lg text-ink hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
               <Bell className="size-[19px]" />
-              {noticeCount > 0 && <span className="absolute right-1.5 top-1.5 flex size-4 items-center justify-center rounded-full bg-[#d67c57] text-[10px] font-semibold text-white">{Math.min(noticeCount, 9)}</span>}
+              {noticeCount > 0 && <span className="absolute right-1.5 top-1.5 flex min-w-4 items-center justify-center rounded-full bg-[#d67c57] px-1 text-[10px] font-semibold leading-4 text-white">{noticeCount > 99 ? '99+' : noticeCount}</span>}
             </button>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -152,6 +177,17 @@ export default function AppShell() {
         <DialogContent className="sm:max-w-md">
           <DialogHeader><DialogTitle className="font-display">待办与风险提醒</DialogTitle><DialogDescription>根据当前台账自动生成，不会替代人工复核。</DialogDescription></DialogHeader>
           <div className="space-y-2">
+            {canReviewRequests && pendingRequests.length > 0 && (
+              <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50/60 p-3" data-testid="hr-request-notices">
+                <div className="text-xs font-semibold text-amber-900">人事待办 · 有 {pendingRequests.length} 条注册申请待审核</div>
+                {pendingRequests.map((item) => (
+                  <button type="button" key={item.id} onClick={() => { window.dispatchEvent(new CustomEvent('mingxi:refresh-account-requests')); navigate('/accounts'); setNoticesOpen(false) }} className="flex min-h-16 w-full cursor-pointer items-center gap-3 rounded-lg bg-white p-3 text-left hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    <UserPlus className="size-5 shrink-0 text-amber-700" />
+                    <span className="min-w-0 flex-1"><span className="block text-sm font-medium text-ink">{item.name} 申请加入公司</span><span className="mt-1 block break-all text-xs text-muted-foreground">@{item.username}{item.note ? ` · ${item.note}` : ''} · 点击前往人事审核</span></span>
+                  </button>
+                ))}
+              </div>
+            )}
             {pending.map((item) => <button type="button" key={item.id} onClick={() => { navigate(`/reimbursements?q=${encodeURIComponent(item.title)}`); setNoticesOpen(false) }} className="flex min-h-16 w-full cursor-pointer items-center gap-3 rounded-lg bg-[#f5f7f6] p-3 text-left hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><ReceiptText className="size-5 shrink-0 text-primary" /><span><span className="block text-sm font-medium">{item.title}</span><span className="mt-1 block text-xs text-muted-foreground">{item.status} · {item.claimant}</span></span></button>)}
             {issueCount > 0 && <button type="button" onClick={() => { navigate('/invoices'); setNoticesOpen(false) }} className="flex min-h-16 w-full cursor-pointer items-center gap-3 rounded-lg bg-rose-50 p-3 text-left hover:bg-rose-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><FileText className="size-5 text-rose-700" /><span className="text-sm font-medium text-rose-900">{issueCount} 张发票的购买方税号与企业设置不一致</span></button>}
             {noticeCount === 0 && <p className="py-8 text-center text-sm text-muted-foreground">当前没有待办或异常提醒。</p>}

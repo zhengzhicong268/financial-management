@@ -506,6 +506,40 @@ try {
   await multiPage.getByText('明晰E2E测试有限公司', { exact: true }).first().waitFor({ timeout: 10000 })
   pass('同一账号属于多家公司时，登录页出现公司选择下拉框并可进入选定的公司')
 
+  // 17. 人事小铃铛：待审核注册申请角标提醒 → 点击直达审核 → 批准后角标实时减少
+  await hr.page.getByRole('link', { name: '财务总览' }).click()
+  await hr.page.getByRole('heading', { level: 1, name: /财务总览/ }).waitFor()
+  const bellReqUsername = `bellreq${Math.floor(10000 + Math.random() * 89999)}`
+  await guestPage.getByRole('button', { name: '申请加入公司（人事审核）' }).click()
+  const bellRegDialog = guestPage.getByRole('dialog')
+  await bellRegDialog.getByRole('heading', { name: '申请加入公司' }).waitFor()
+  await bellRegDialog.getByPlaceholder('例如 zhangsan').fill(bellReqUsername)
+  await bellRegDialog.getByPlaceholder('人事核对用').fill('铃铛提醒测试员')
+  await bellRegDialog.getByPlaceholder('至少 6 位，含大小写').fill('Bell6abc')
+  await bellRegDialog.getByPlaceholder('再次输入登录密码').fill('Bell6abc')
+  await bellRegDialog.getByRole('button', { name: '提交开通申请' }).click()
+  await bellRegDialog.getByText('申请已提交，请等待人事处理').waitFor({ timeout: 10000 })
+  await bellRegDialog.getByRole('button', { name: '返回登录' }).click()
+
+  const bellButton = hr.page.locator('header button[aria-label^="待办提醒"]')
+  await bellButton.click()
+  const bellPanel = hr.page.getByTestId('hr-request-notices')
+  await bellPanel.getByText('铃铛提醒测试员 申请加入公司', { exact: true }).waitFor({ timeout: 10000 })
+  pass('人事右上角小铃铛与待办弹窗展示待审核注册申请（姓名与账号）')
+
+  await bellPanel.getByRole('button', { hasText: '铃铛提醒测试员' }).click()
+  await bellPanel.waitFor({ state: 'hidden' })
+  assert(hr.page.url().includes('/accounts'), `点击铃铛待办未跳转到账号管理页：${hr.page.url()}`)
+  const bellReqCard = hr.page.locator('section[aria-label="注册申请审核"]').locator('div.bg-white.p-4', { hasText: bellReqUsername }).first()
+  await bellReqCard.waitFor({ timeout: 10000 })
+  const labelBefore = (await bellButton.getAttribute('aria-label')) || ''
+  const numBefore = Number(labelBefore.match(/\d+/)?.[0] || '0')
+  assert(numBefore >= 1, `有待审申请时角标数应大于 0：${labelBefore}`)
+  await bellReqCard.getByRole('button', { name: '批准开通' }).click()
+  await hr.page.getByText(`已批准开通账号 @${bellReqUsername}`).waitFor({ timeout: 15000 })
+  await hr.page.locator(`header button[aria-label="待办提醒 ${numBefore - 1} 条"]`).waitFor({ timeout: 10000 })
+  pass('从铃铛待办点击直达账号管理审核并批准后，小铃铛角标数量实时减少 1 条')
+
   const allErrors = [...fin.errors, ...emp.errors, ...boss.errors, ...adm.errors, ...pwdUser.errors, ...hr.errors]
   assert(allErrors.length === 0, `浏览器运行期异常：${allErrors.join(' | ')}`)
   console.log(`BACKEND_UI_E2E_PASS checks=${checks.length}`)

@@ -43,6 +43,12 @@ export default function AccountRequestsPanel({ manageableRoles, onAccountsChange
     void load()
   }, [load])
 
+  useEffect(() => {
+    const listener = () => { void load() }
+    window.addEventListener('mingxi:refresh-account-requests', listener)
+    return () => window.removeEventListener('mingxi:refresh-account-requests', listener)
+  }, [load])
+
   const pending = items.filter((item) => item.status === 'PENDING')
   const visibleItems = showAll ? items : pending
   const defaultRole: UserRole = manageableRoles.includes('employee') ? 'employee' : (manageableRoles[0] || 'employee')
@@ -54,6 +60,7 @@ export default function AccountRequestsPanel({ manageableRoles, onAccountsChange
       await apiRequest(`/account-requests/${item.id}/approve`, { method: 'POST', body: { role } })
       toast.success(`已批准开通账号 @${item.username}（${roleLabels[role]}）`)
       await Promise.all([load(), onAccountsChanged()])
+      window.dispatchEvent(new CustomEvent('mingxi:refresh-account-requests'))
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '批准失败')
     } finally {
@@ -70,6 +77,7 @@ export default function AccountRequestsPanel({ manageableRoles, onAccountsChange
       setRejecting(null)
       setReason('')
       await load()
+      window.dispatchEvent(new CustomEvent('mingxi:refresh-account-requests'))
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '驳回失败')
     } finally {
