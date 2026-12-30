@@ -9,6 +9,7 @@ import { Switch } from '@/components/ui/switch'
 import { useFinance } from '@/hooks/useFinanceData'
 import { useAuth } from '@/hooks/useAuth'
 import { money, normalizeTaxId } from '@/lib/finance'
+import { checkTaxIdDetailed } from '@/lib/tax-id'
 import type { FinanceData } from '@/types'
 
 const phases = [
@@ -31,7 +32,8 @@ export default function Settings() {
   const save = async (event: React.FormEvent) => {
     event.preventDefault()
     if (!form.companyName.trim()) return setError('请填写企业名称')
-    if (!/^[0-9A-Z]{15}$|^[0-9A-Z]{18}$|^[0-9A-Z]{20}$/.test(normalizeTaxId(form.taxId))) return setError('税号应为 15、18 或 20 位数字和大写字母')
+    const taxCheck = checkTaxIdDetailed(form.taxId)
+    if (!taxCheck.ok) return setError(taxCheck.message)
     if (form.monthlyBudget < 0) return setError('月度预算不能小于 0')
     setSaving(true)
     try {
@@ -65,7 +67,7 @@ export default function Settings() {
           <div className="flex items-center gap-3"><span className="flex size-10 items-center justify-center rounded-xl bg-[#e5efe8] text-primary"><Building2 className="size-5" /></span><div><h2 className="font-display text-lg font-semibold text-ink">企业与偏好</h2><p className="mt-1 text-xs text-muted-foreground">用于发票抬头核对和月度统计，保存在数据库</p></div></div>
           <form onSubmit={save} className="mt-6 space-y-4">
             <Field label="企业法定名称"><Input disabled={!canEdit} value={form.companyName} onChange={(event) => setForm((current) => ({ ...current, companyName: event.target.value }))} className="h-11 bg-white" /></Field>
-            <Field label="统一社会信用代码 / 纳税人识别号" hint="上传发票时自动比对该税号，格式校验不等于税务验真。"><Input disabled={!canEdit} value={form.taxId} onChange={(event) => setForm((current) => ({ ...current, taxId: event.target.value.toUpperCase() }))} className="h-11 bg-white font-mono" /></Field>
+            <Field label="统一社会信用代码 / 纳税人识别号" hint="上传发票时自动比对该税号；18 位税号按 GB 32100 核对末位校验码，格式校验不等于税务验真。"><Input disabled={!canEdit} value={form.taxId} onChange={(event) => setForm((current) => ({ ...current, taxId: event.target.value.toUpperCase() }))} className="h-11 bg-white font-mono" />{form.taxId.trim() && (() => { const c = checkTaxIdDetailed(form.taxId); return <span className={`mt-1.5 block text-xs font-normal ${c.ok ? 'text-emerald-700' : 'text-rose-700'}`}>{c.message}</span> })()}</Field>
             <Field label="月度费用预算（元）"><Input disabled={!canEdit} type="number" min="0" step="100" value={form.monthlyBudget} onChange={(event) => setForm((current) => ({ ...current, monthlyBudget: Number(event.target.value) }))} className="h-11 bg-white font-mono" /></Field>
             <div className="flex min-h-14 items-center justify-between gap-4 rounded-xl bg-[#f5f7f6] px-4"><div><div className="text-sm font-medium text-ink">待办提醒</div><div className="mt-1 text-xs text-muted-foreground">显示待审批、待打款和抬头异常</div></div><Switch aria-label="开启待办提醒" disabled={!canEdit} checked={form.reminderEnabled} onCheckedChange={(checked) => setForm((current) => ({ ...current, reminderEnabled: checked }))} /></div>
             {!canEdit && <p className="text-xs text-muted-foreground">企业抬头与预算由财务、BOSS 或 admin 修改；你当前为只读查看。</p>}

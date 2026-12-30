@@ -16,7 +16,7 @@ if (password.length < 6 || password.length > 128 || !/[a-z]/.test(password) || !
 }
 
 const companyName = process.env.SEED_COMPANY_NAME || '明晰科技有限公司'
-const taxId = process.env.SEED_COMPANY_TAX_ID || '91310115MA1K4X8W6P'
+const taxId = process.env.SEED_COMPANY_TAX_ID || '91310115MA1K4X8W6G'
 
 const accounts = [
   { username: 'admin', name: '开发管理员', role: 'ADMIN' },

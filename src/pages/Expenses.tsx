@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { Download, Pencil, Plus, ReceiptText, Trash2, WalletCards } from 'lucide-react'
+import { Download, FileSpreadsheet, Pencil, Plus, ReceiptText, Trash2, WalletCards } from 'lucide-react'
 import { toast } from 'sonner'
 import { PageHeader, EmptyState, StatusPill } from '@/components/shared'
 import { Button } from '@/components/ui/button'
 import { SearchInput } from '@/components/SearchInput'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
 import ExpenseDialog from '@/components/ExpenseDialog'
+import ExpenseImportDialog from '@/components/ExpenseImportDialog'
 import ReimbursementDialog from '@/components/ReimbursementDialog'
 import { useFinance } from '@/hooks/useFinanceData'
 import { categories, currentMonth, downloadCsv, money, monthLabel } from '@/lib/finance'
@@ -18,6 +19,7 @@ export default function Expenses() {
   const [month, setMonth] = useState(currentMonth())
   const [category, setCategory] = useState('全部类别')
   const [dialogOpen, setDialogOpen] = useState(false)
+  const [importOpen, setImportOpen] = useState(false)
   const [editing, setEditing] = useState<Expense | null>(null)
   const [deleting, setDeleting] = useState<Expense | null>(null)
   const [reimbursing, setReimbursing] = useState<Expense | null>(null)
@@ -37,6 +39,7 @@ export default function Expenses() {
   return <>
     <PageHeader title="费用记录" description="按费用发生日期记录真实支出，关联发票与报销单，月度金额自动汇总。">
       <input aria-label="选择费用月份" type="month" value={month} onChange={(event) => setMonth(event.target.value)} className="h-11 rounded-lg border border-input bg-white px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+      <Button type="button" variant="outline" onClick={() => setImportOpen(true)} className="h-11 bg-white"><FileSpreadsheet />Excel 批量导入</Button>
       <Button type="button" variant="outline" onClick={exportExpenses} disabled={!filtered.length} className="h-11 bg-white"><Download />导出明细</Button>
       <Button type="button" onClick={() => { setEditing(null); setDialogOpen(true) }} className="h-11"><Plus />记录费用</Button>
     </PageHeader>
@@ -59,6 +62,7 @@ export default function Expenses() {
       </>}
     </section>
 
+    <ExpenseImportDialog open={importOpen} onOpenChange={setImportOpen} />
     <ExpenseDialog open={dialogOpen} onOpenChange={setDialogOpen} expense={editing} />
     <ReimbursementDialog open={Boolean(reimbursing)} onOpenChange={(open) => !open && setReimbursing(null)} expense={reimbursing} />
     <AlertDialog open={Boolean(deleting)} onOpenChange={(open) => !open && setDeleting(null)}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>删除这笔费用？</AlertDialogTitle><AlertDialogDescription>费用会从月度统计中移除（软删除并保留审计记录）。已加入报销单的费用需先驳回或删除对应报销单后才能删除。</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel className="h-11">取消</AlertDialogCancel><AlertDialogAction onClick={() => { void (async () => { if (!deleting) return; try { await deleteExpense(deleting.id); toast.success('费用记录已删除'); setDeleting(null) } catch (err) { toast.error(err instanceof Error ? err.message : '删除失败'); setDeleting(null) } })() }} className="h-11 bg-rose-700 hover:bg-rose-800">确认删除</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>

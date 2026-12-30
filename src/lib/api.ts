@@ -117,3 +117,43 @@ export async function apiBlob(path: string): Promise<Blob> {
   }
   return response.blob()
 }
+
+export async function apiPostBlob(path: string, body: unknown): Promise<Blob> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const headers: Record<string, string> = { 'content-type': 'application/json' }
+    if (csrfToken) headers['x-csrf-token'] = csrfToken
+    const response = await fetch(`${API_PREFIX}${path}`, {
+      method: 'POST',
+      headers,
+      credentials: 'same-origin',
+      body: JSON.stringify(body),
+    })
+    if (!response.ok) {
+      let message = `下载失败（HTTP ${response.status}）`
+      let code = `HTTP_${response.status}`
+      try {
+        const json = await response.json()
+        message = json?.error?.message || message
+        code = json?.error?.code || code
+      } catch { /* ignore */ }
+      if (response.status === 403 && code === 'CSRF_INVALID' && attempt === 0) {
+        const refreshed = await refreshCsrfFromServer()
+        if (refreshed) continue
+      }
+      throw new ApiError(message, response.status, code)
+    }
+    return response.blob()
+  }
+  throw new ApiError('安全校验刷新失败，请重新登录后再试。', 403, 'CSRF_INVALID')
+}
+
+export function saveBlobAsFile(blob: Blob, fileName: string) {
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = fileName
+  document.body.appendChild(anchor)
+  anchor.click()
+  anchor.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}

@@ -14,6 +14,7 @@ import { AttachmentsModule } from './modules/attachments/attachments.module'
 import { AccountRequestsModule } from './modules/account-requests/account-requests.module'
 import { CompaniesModule } from './modules/companies/companies.module'
 import { BackupModule } from './modules/backup/backup.module'
+import { ReimbursementToolsModule } from './modules/reimbursement-tools/reimbursement-tools.module'
 
 @Module({
   imports: [
@@ -27,6 +28,7 @@ import { BackupModule } from './modules/backup/backup.module'
     AccountRequestsModule,
     CompaniesModule,
     BackupModule,
+    ReimbursementToolsModule,
     HealthModule,
   ],
   providers: [

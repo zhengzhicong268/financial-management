@@ -1,3 +1,4 @@
+import { taxIdSchema } from '../../common/tax-id'
 import { z } from 'zod'
 
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, '日期格式应为 YYYY-MM-DD').refine((value) => {
@@ -8,7 +9,6 @@ const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, '日期格式应为 Y
 const centsCheck = (value: number) => Math.abs(value * 100 - Math.round(value * 100)) < 1e-6
 const positiveAmount = z.number().finite().positive('金额必须大于 0').max(100_000_000, '单笔金额超出允许上限').refine(centsCheck, '金额最多保留两位小数')
 const taxAmount = z.number().finite().min(0, '税额不能小于 0').max(100_000_000).refine(centsCheck, '税额最多保留两位小数')
-const taxIdSchema = z.string().trim().max(20).refine((v) => v === '' || /^[0-9A-Z]{15}$|^[0-9A-Z]{18}$|^[0-9A-Z]{20}$/.test(v.toUpperCase()), '税号应为 15、18 或 20 位数字和大写字母')
 
 export const invoiceSourceSchema = z.enum(['PDF文字层', '图片OCR', 'XML解析', '手工录入', '演示数据'])
 

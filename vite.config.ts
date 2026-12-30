@@ -56,6 +56,9 @@ export default defineConfig({
   plugins: [inspectAttr(), react(), pdfjsLocalAssetsPlugin()],
   server: {
     port: 5173,
+    watch: {
+      ignored: ['**/verification/**', '**/backups/**'],
+    },
     proxy: {
       '/api': {
         target: process.env.API_PROXY_TARGET || 'http://127.0.0.1:3000',

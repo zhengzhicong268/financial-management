@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input'
 import { Field } from '@/components/shared'
 import { useFinance } from '@/hooks/useFinanceData'
 import { categories, invoiceKey, money, normalizeTaxId } from '@/lib/finance'
+import { checkTaxIdDetailed } from '@/lib/tax-id'
 import { emptyInvoiceDraft, extractInvoiceFile, parseInvoiceText } from '@/lib/ocr'
 import { cn } from '@/lib/utils'
 import type { InvoiceDraft } from '@/types'
@@ -193,9 +194,9 @@ export default function InvoiceUploadDialog({ open, onOpenChange }: Props) {
               <Field label="开票日期"><Input required type="date" value={draft.date} onChange={(event) => setField('date', event.target.value)} className="h-11" /></Field>
               <Field label="发票类型"><select value={draft.type} onChange={(event) => setField('type', event.target.value)} className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"><option>电子发票（普通发票）</option><option>电子发票（增值税专用发票）</option><option>航空运输电子客票行程单</option><option>铁路电子客票</option><option>出租车发票</option><option>其他发票</option></select></Field>
               <Field label="购买方名称"><Input required value={draft.buyerName} onChange={(event) => setField('buyerName', event.target.value)} className="h-11" /></Field>
-              <Field label="购买方税号"><Input value={draft.buyerTaxId} onChange={(event) => setField('buyerTaxId', event.target.value.toUpperCase())} className="h-11 font-mono" /></Field>
+              <Field label="购买方税号"><Input value={draft.buyerTaxId} onChange={(event) => setField('buyerTaxId', event.target.value.toUpperCase())} className="h-11 font-mono" />{draft.buyerTaxId.trim().length >= 15 && (() => { const c = checkTaxIdDetailed(draft.buyerTaxId); return <span className={'mt-1 block text-xs font-normal ' + (c.ok ? 'text-emerald-700' : 'text-rose-700')}>{c.ok ? '✓ 税号校验位正确' : '⚠ ' + c.message}</span> })()}</Field>
               <Field label="销售方名称"><Input required value={draft.sellerName} onChange={(event) => setField('sellerName', event.target.value)} className="h-11" /></Field>
-              <Field label="销售方税号"><Input value={draft.sellerTaxId} onChange={(event) => setField('sellerTaxId', event.target.value.toUpperCase())} className="h-11 font-mono" /></Field>
+              <Field label="销售方税号"><Input value={draft.sellerTaxId} onChange={(event) => setField('sellerTaxId', event.target.value.toUpperCase())} className="h-11 font-mono" />{draft.sellerTaxId.trim().length >= 15 && (() => { const c = checkTaxIdDetailed(draft.sellerTaxId); return <span className={'mt-1 block text-xs font-normal ' + (c.ok ? 'text-emerald-700' : 'text-rose-700')}>{c.ok ? '✓ 税号校验位正确' : '⚠ ' + c.message}</span> })()}</Field>
               <Field label="价税合计（元）"><Input required type="number" min="0.01" step="0.01" value={draft.amount} onChange={(event) => setField('amount', event.target.value)} className="h-11 font-mono" /></Field>
               <Field label="税额（元）"><Input type="number" min="0" step="0.01" value={draft.taxAmount} onChange={(event) => setField('taxAmount', event.target.value)} className="h-11 font-mono" /></Field>
               <Field label="费用类别"><select value={draft.category} onChange={(event) => setField('category', event.target.value)} className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">{categories.map((category) => <option key={category}>{category}</option>)}</select></Field>

@@ -39,7 +39,7 @@ const admin = new Client()
 const live = await anon.call('GET', '/health/ready')
 assert(live.status === 200 && live.json?.database === 'connected', '数据库健康检查未通过')
 
-const boot = await admin.call('POST', '/auth/bootstrap', { companyName: '明晰E2E测试有限公司', taxId: '91310115MA1K4X8W6P', username: 'admin', name: '开发管理员', password }, { 'x-bootstrap-token': bootstrapToken })
+const boot = await admin.call('POST', '/auth/bootstrap', { companyName: '明晰E2E测试有限公司', taxId: '91310115MA1K4X8W6G', username: 'admin', name: '开发管理员', password }, { 'x-bootstrap-token': bootstrapToken })
 assert(boot.status === 200 || boot.status === 201, `bootstrap 失败：${boot.text}`)
 const adminLogin = await admin.call('POST', '/auth/login', { username: 'admin', password })
 assert(adminLogin.status === 200 || adminLogin.status === 201, `bootstrap 后 admin 登录失败：${adminLogin.text}`)
@@ -79,7 +79,7 @@ assert(badNum.status === 400, '非法发票号码未被拒绝')
 
 // 2. 发票与费用归属隔离
 const invNo = `7${String(Math.floor(10000000 + Math.random() * 89999999))}`.slice(0, 8)
-const inv = await smEmp1.call('POST', '/invoices', { number: invNo, date: '2026-12-29', type: '电子发票（普通发票）', buyerName: '明晰E2E测试有限公司', buyerTaxId: '91310115MA1K4X8W6P', sellerName: `冒烟供应商-${suffix}`, amount: 456.78, taxAmount: 26.15, category: '办公用品' })
+const inv = await smEmp1.call('POST', '/invoices', { number: invNo, date: '2026-12-29', type: '电子发票（普通发票）', buyerName: '明晰E2E测试有限公司', buyerTaxId: '91310115MA1K4X8W6G', sellerName: `冒烟供应商-${suffix}`, amount: 456.78, taxAmount: 26.15, category: '办公用品' })
 assert(inv.status === 201 && inv.json.invoice.amount === 456.78, `创建发票失败：${inv.text}`)
 const invoiceId = inv.json.invoice.id
 const exp = await smEmp1.call('POST', '/expenses', { date: '2026-12-29', title: `冒烟办公采购-${suffix}`, amount: 456.78, category: '办公用品', paymentMethod: '员工垫付', vendor: '冒烟供应商', invoiceId })
@@ -145,7 +145,7 @@ assert((await smEmp1.call('GET', '/reimbursements')).json.every((item) => item.i
 // 5. admin 生产权限与企业设置
 assert((await admin.call('POST', '/invoices', { number: '11223344', date: '2026-12-29', buyerName: 'A', sellerName: 'B', amount: 1 })).status === 403, 'admin 可录入发票')
 assert((await admin.call('GET', '/invoices')).status === 200, 'admin 无法查看台账')
-assert((await boss.call('PATCH', '/company/settings', { companyName: '明晰E2E测试有限公司', taxId: '91310115MA1K4X8W6P', monthlyBudget: 88888, reminderEnabled: true })).status === 200, 'BOSS 修改企业预算失败')
+assert((await boss.call('PATCH', '/company/settings', { companyName: '明晰E2E测试有限公司', taxId: '91310115MA1K4X8W6G', monthlyBudget: 88888, reminderEnabled: true })).status === 200, 'BOSS 修改企业预算失败')
 assert((await smEmp1.call('GET', '/company/settings')).json.monthlyBudget === 88888, '企业设置未实时共享')
 assert((await smEmp1.call('PATCH', '/company/settings', { companyName: '越权改名公司', taxId: '', monthlyBudget: 0, reminderEnabled: true })).status === 403, '员工可修改企业设置')
 
@@ -429,5 +429,103 @@ try {
 } finally {
   safeCleanupStage(tempBackupDir)
 }
+
+
+// 14. P0：税号国标校验位拦截、批量打款（仅财务且逐张容错）、报销单 Excel 导出、发票 ZIP 打包与 Excel 批量导入
+const ExcelJS = (await import('exceljs')).default
+const AdmZip = (await import('adm-zip')).default
+const rawApi = (client, method, path, body) => fetch(`${baseURL}/api/v1${path}`, {
+  method,
+  headers: { cookie: client.cookie, 'x-csrf-token': client.csrf, 'content-type': 'application/json' },
+  body: body === undefined ? undefined : JSON.stringify(body),
+})
+
+const badCheckInv = await smEmp1.call('POST', '/invoices', { number: `3${String(Math.floor(10000000 + Math.random() * 89999999))}`.slice(0, 8), date: '2026-12-30', buyerName: '明晰E2E测试有限公司', buyerTaxId: '91310115MA1K4X8W6P', sellerName: '税号校验测试', amount: 10 })
+assert(badCheckInv.status === 400 && badCheckInv.text.includes('末位应为 G'), `18 位税号校验位抄错未被拒绝或未提示正确末位：${badCheckInv.text}`)
+const goodCheckInv = await smEmp1.call('POST', '/invoices', { number: `4${String(Math.floor(10000000 + Math.random() * 89999999))}`.slice(0, 8), date: '2026-12-30', buyerName: '小叮机器人科技（江苏）有限公司', buyerTaxId: '91321391MAEJDEQK8C', sellerName: '税号正确测试', amount: 10 })
+assert(goodCheckInv.status === 201, `合法校验位税号被误拒：${goodCheckInv.text}`)
+
+// 14a. 构造一张带原始 PDF 附件的待打款报销单 + 一张草稿报销单
+const expZip = await smEmp1.call('POST', '/expenses', { date: '2026-12-30', title: `带附件报销费用-${suffix}`, amount: 66.5, category: '差旅交通', paymentMethod: '员工垫付', vendor: '带原件供应商', invoiceId: invWithAtt.json.invoice.id })
+assert(expZip.status === 201, `创建带附件费用失败：${expZip.text}`)
+const rZip = await smEmp1.call('POST', '/reimbursements', { title: `P0批量打款目标-${suffix}`, expenseIds: [expZip.json.id] })
+assert(rZip.status === 201, `创建 P0 报销单失败：${rZip.text}`)
+const rZipId = rZip.json.id
+await smEmp1.call('POST', `/reimbursements/${rZipId}/advance`)
+assert((await finance.call('POST', `/reimbursements/${rZipId}/advance`)).json.status === '待打款', 'P0 报销单未推进到待打款')
+const expDraft = await smEmp1.call('POST', '/expenses', { date: '2026-12-30', title: `草稿报销费用-${suffix}`, amount: 38, category: '其他', paymentMethod: '现金' })
+const rDraft = await smEmp1.call('POST', '/reimbursements', { title: `P0草稿拦截-${suffix}`, expenseIds: [expDraft.json.id] })
+const rDraftId = rDraft.json.id
+
+assert((await smEmp1.call('POST', '/reimbursements/batch-payment', { ids: [rZipId], paymentDate: '2026-12-30', paymentMethod: '银行转账' })).status === 403, '普通员工可调用批量打款')
+assert((await boss.call('POST', '/reimbursements/batch-payment', { ids: [rZipId], paymentDate: '2026-12-30', paymentMethod: '银行转账' })).status === 403, 'BOSS 可调用批量打款（应仅财务）')
+const bp = await finance.call('POST', '/reimbursements/batch-payment', { ids: [rZipId, rDraftId], paymentDate: '2026-12-30', paymentMethod: '银行转账', transactionReference: 'BATCH-SMOKE-01' })
+assert([200, 201].includes(bp.status) && bp.json.summary.succeededCount === 1 && bp.json.summary.failedCount === 1, `批量打款逐张容错结果不符合预期：${bp.text}`)
+assert(bp.json.succeeded[0].code === rZip.json.code && bp.json.failed[0].reason.includes('待打款'), `批量打款成功/失败明细不正确：${JSON.stringify(bp.json)}`)
+assert((await finance.call('GET', '/reimbursements')).json.find((x) => x.id === rZipId)?.status === '已报销', '批量打款后目标报销单未变为已报销')
+assert((await finance.call('GET', '/reimbursements')).json.find((x) => x.id === rDraftId)?.status === '待提交', '非待打款单据在批量打款中被错误改动')
+
+// 14b. 报销单 Excel 导出与跨员工隔离
+const expSheetRes = await rawApi(finance, 'POST', '/reimbursements/export-sheet', { ids: [rZipId, rDraftId] })
+const expSheetBuf = Buffer.from(await expSheetRes.arrayBuffer())
+assert(expSheetRes.status === 200 && (expSheetRes.headers.get('content-type') || '').includes('spreadsheetml'), `导出报销单 Excel 状态或类型错误：status=${expSheetRes.status} ct=${expSheetRes.headers.get('content-type')} body=${expSheetBuf.toString('utf8').slice(0, 500)}`)
+const wbOut = new ExcelJS.Workbook()
+await wbOut.xlsx.load(expSheetBuf)
+const sheetText = JSON.stringify(wbOut.worksheets[0].getSheetValues())
+assert(sheetText.includes('报销人（签字）') && sheetText.includes(rZip.json.code) && sheetText.includes('合计'), '导出的 Excel 缺少签字栏、合计或报销单号')
+assert((await rawApi(smEmp2, 'POST', '/reimbursements/export-sheet', { ids: [rZipId] })).status === 404, '员工二可导出员工一的报销单 Excel')
+
+// 14c. 发票原件 ZIP 打包（含原件 PDF 与清单 CSV，权限按报销单可见范围隔离）
+const zipRes = await rawApi(finance, 'POST', '/reimbursements/download-zip', { ids: [rZipId] })
+assert(zipRes.status === 200 && (zipRes.headers.get('content-type') || '').includes('application/zip'), `ZIP 下载失败：${zipRes.status}`)
+const zipBuf = Buffer.from(await zipRes.arrayBuffer())
+const zipObj = new AdmZip(zipBuf)
+const entryNames = zipObj.getEntries().map((e) => e.entryName)
+assert(entryNames.some((n) => n.endsWith('.pdf')) && entryNames.some((n) => n.endsWith('报销发票清单.csv')), `ZIP 内缺少 PDF 原件或清单文件：${entryNames.join(',')}`)
+assert((await rawApi(smEmp2, 'POST', '/reimbursements/download-zip', { ids: [rZipId] })).status === 404, '员工二可打包下载员工一报销单的发票原件')
+assert((await finance.call('POST', '/reimbursements/download-zip', { ids: [rDraftId] })).status === 404, '无附件报销单应明确提示无原件可打包而不是返回空压缩包')
+
+// 14d. Excel 模板下载与批量导入（逐行校验、姓名匹配、重名/不存在保护）
+const tplRes = await rawApi(smEmp1, 'GET', '/reimbursements/expense-import-template')
+assert(tplRes.status === 200, '下载费用导入模板失败')
+const tplWb = new ExcelJS.Workbook()
+await tplWb.xlsx.load(await tplRes.arrayBuffer())
+assert(tplWb.worksheets.length >= 2, '模板应包含填写说明页')
+
+const buildImportBook = async (rows) => {
+  const wb = new ExcelJS.Workbook()
+  const ws = wb.addWorksheet('费用批量导入模板')
+  ws.getRow(1).values = ['费用日期', '报销人姓名', '费用用途', '金额（元）', '类别', '付款方式', '供应商/商户', '发票号码（选填）', '备注']
+  rows.forEach((r, i) => { ws.getRow(i + 2).values = r })
+  return Buffer.from(await wb.xlsx.writeBuffer())
+}
+const uploadImport = (client, buf, name = 'import.xlsx') => {
+  const form = new FormData()
+  form.append('file', new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), name)
+  return client.call('POST', '/reimbursements/import-expenses', form)
+}
+
+const finImportBook = await buildImportBook([
+  ['2026-12-30', '', `导入费用A-${suffix}`, 74.95, '差旅交通', '员工垫付', '打车平台', '', '自测A'],
+  ['2026-12-30', '冒烟员工一', `导入费用B-${suffix}`, 100.5, '办公用品', '员工垫付', '文具店', invNo, '代录员工一'],
+  ['2026-12-30', '不存在的人名xyz', `导入费用C-${suffix}`, 20, '其他', '现金', '', '', ''],
+  ['2026-12-30', '', `导入费用D-${suffix}`, 15.25, '其他', '现金', '', '99999999', ''],
+  ['2026-12-30', '', `导入费用E-${suffix}`, -5, '其他', '现金', '', '', ''],
+])
+const finImport = await uploadImport(finance, finImportBook)
+assert(finImport.status === 201 && finImport.json.createdCount === 2 && finImport.json.failedCount === 3, `财务批量导入结果计数不对：${finImport.text}`)
+const failMsgs = finImport.json.results.filter((r) => !r.ok).map((r) => `${r.rowNumber}:${r.message}`).join('|')
+assert(finImport.json.results.find((r) => r.rowNumber === 4 && !r.ok) && failMsgs.includes('不在当前公司在职成员'), `不存在报销人未按预期报错：${failMsgs}`)
+assert(finImport.json.results.find((r) => r.rowNumber === 5 && r.message.includes('未在发票库中找到')) && finImport.json.results.find((r) => r.rowNumber === 6 && r.message.includes('金额')), `坏票号/负数金额行未按行拦截：${failMsgs}`)
+const emp1Expenses = await smEmp1.call('GET', '/expenses')
+assert(emp1Expenses.json.some((e) => e.title === `导入费用B-${suffix}` && e.reimbursementId === undefined), '财务代录给冒烟员工一的导入费用未正确归属到其名下且应为未报销状态')
+
+const empSelfImportBook = await buildImportBook([
+  ['2026-12-30', '', `员工自导入-${suffix}`, 18.8, '其他', '现金', '', '', ''],
+  ['2026-12-30', '冒烟员工二', `越权代录-${suffix}`, 19.9, '其他', '现金', '', '', ''],
+])
+const empSelfImport = await uploadImport(smEmp1, empSelfImportBook)
+assert(empSelfImport.status === 201 && empSelfImport.json.createdCount === 1 && empSelfImport.json.failedCount === 1 && empSelfImport.json.results[1].message.includes('只能导入本人'), `员工导入权限保护失效：${empSelfImport.text}`)
+assert((await uploadImport(smEmp1, Buffer.from('not excel'), 'bad.xls')).status === 400, '非 .xlsx 导入文件未被拒绝')
 
 console.log(`API_LEDGER_SMOKE_PASS checks=${checks} company=${boot.json.company.name} invoice=${invoiceId} paidReimbursement=${rid}`)

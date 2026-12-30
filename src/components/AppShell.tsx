@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router'
-import { Bell, Building2, ChartColumnIncreasing, ChevronDown, ChevronRight, CircleDollarSign, FileCog, FileText, KeyRound, LayoutDashboard, LogOut, Menu, ReceiptText, Search, Settings2, UserPlus, UserRound, UsersRound, WalletCards, X } from 'lucide-react'
+import { Bell, Building2, ChartColumnIncreasing, ChevronDown, ChevronRight, CircleDollarSign, FileCog, FileText, KeyRound, LayoutDashboard, LogOut, Menu, ReceiptText, Search, Settings2, UserPlus, UserRound, UsersRound, WalletCards, Wrench, X } from 'lucide-react'
 import { BrandMark } from '@/components/shared'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -21,6 +21,7 @@ const navigation = [
   { to: '/reports', label: '报表分析', icon: CircleDollarSign },
   { to: '/accounts', label: '账号管理', icon: UsersRound, managementOnly: true },
   { to: '/repairs', label: '数据修正', icon: FileCog, repairOnly: true },
+  { to: '/tools', label: '票据工具', icon: Wrench },
   { to: '/settings', label: '设置与规划', icon: Settings2 },
 ]
 

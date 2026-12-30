@@ -55,6 +55,9 @@ try {
   runCmd(docker, ['exec', 'mingxi-postgres-dev', 'createdb', '-U', 'mingxi', dbName])
 
   const serverEnv = { ...process.env, DATABASE_URL: databaseUrl }
+  console.log('== 执行前端工具纯算法单元测试 ==')
+  runNode(['./server/node_modules/tsx/dist/cli.mjs', '--test', 'scripts/test-finance-tools.ts'], { cwd: root, env: process.env })
+
   console.log('== 执行 Prisma 迁移 ==')
   runNode(['node_modules/prisma/build/index.js', 'migrate', 'deploy'], { cwd: serverDir, env: serverEnv })
 

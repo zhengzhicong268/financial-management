@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
 import { Input } from '@/components/ui/input'
 import ReimbursementDialog from '@/components/ReimbursementDialog'
+import ReimbursementBatchBar from '@/components/ReimbursementBatchBar'
 import { SearchInput } from '@/components/SearchInput'
 import { AttachmentPreviewCard } from '@/components/AttachmentPreviewCard'
 import { useFinance } from '@/hooks/useFinanceData'
@@ -24,6 +25,7 @@ export default function Reimbursements() {
   const [tab, setTab] = useState<(typeof tabs)[number]>('全部')
   const [createOpen, setCreateOpen] = useState(false)
   const [selected, setSelected] = useState<Reimbursement | null>(null)
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [rejecting, setRejecting] = useState<Reimbursement | null>(null)
   const [deleting, setDeleting] = useState<Reimbursement | null>(null)
   const [paying, setPaying] = useState<Reimbursement | null>(null)
@@ -34,6 +36,13 @@ export default function Reimbursements() {
   const setQuery = (value: string) => setSearchParams(value ? { q: value } : {})
   const filtered = useMemo(() => reimbursements.filter((item) => (tab === '全部' || item.status === tab) && `${item.title}${item.claimant}${item.status}${item.invoiceIds.map((id) => invoices.find((inv) => inv.id === id)?.sellerName || '').join('')}`.toLowerCase().includes(query.toLowerCase())).sort((a, b) => b.submitDate.localeCompare(a.submitDate)), [reimbursements, tab, query, invoices])
   const total = filtered.reduce((sum, item) => sum + reimbursementAmount(item, expenses), 0)
+  const selectedItems = useMemo(() => reimbursements.filter((item) => selectedIds.includes(item.id)), [reimbursements, selectedIds])
+  const toggleSelect = (id: string) => setSelectedIds((cur) => cur.includes(id) ? cur.filter((item) => item !== id) : [...cur, id])
+  const allFilteredSelected = filtered.length > 0 && filtered.every((item) => selectedIds.includes(item.id))
+  const toggleAllFiltered = () => {
+    if (allFilteredSelected) setSelectedIds((cur) => cur.filter((id) => !filtered.some((item) => item.id === id)))
+    else setSelectedIds((cur) => [...new Set([...cur, ...filtered.map((item) => item.id)])])
+  }
 
   const isApprover = Boolean(user && ['finance', 'boss'].includes(user.role))
   const canAdvance = (item: Reimbursement) => {
@@ -108,8 +117,15 @@ export default function Reimbursements() {
     </section>
     <div className="mb-5 flex gap-1 overflow-x-auto rounded-xl bg-[#e9eeeb] p-1">{tabs.map((item) => <button type="button" key={item} onClick={() => setTab(item)} className={`min-h-11 flex-1 cursor-pointer whitespace-nowrap rounded-lg px-4 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${tab === item ? 'bg-white text-primary shadow-sm' : 'text-muted-foreground hover:text-ink'}`}>{item}<span className="ml-1.5 font-mono text-xs">{item === '全部' ? reimbursements.length : reimbursements.filter((reimbursement) => reimbursement.status === item).length}</span></button>)}</div>
 
+    {reimbursements.length > 0 && (
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+        <label className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1 hover:bg-white"><input type="checkbox" aria-label="全选当前筛选的报销单" checked={allFilteredSelected} onChange={toggleAllFiltered} className="size-4 accent-[#176344]" />全选当前筛选（{filtered.length} 张）</label>
+        <span>勾选多张后可批量打款、导出签字表、打印 PDF 或打包下载发票原件</span>
+      </div>
+    )}
+    <ReimbursementBatchBar selected={selectedItems} onClear={() => setSelectedIds([])} />
     <section className="overflow-hidden rounded-2xl border border-border bg-[#fcfdfc]">
-      {filtered.length === 0 ? <EmptyState title="没有匹配的报销单" description="调整状态或搜索条件，或者将未报销费用合并成新报销单。" action="新建报销单" onAction={() => setCreateOpen(true)} /> : <div className="divide-y divide-border">{filtered.map((item) => <div key={item.id} className="p-4 transition-colors hover:bg-[#f8faf8] md:px-6 md:py-5"><div className="flex flex-col gap-4 md:flex-row md:items-center"><button type="button" onClick={() => setSelected(item)} className="flex min-h-14 min-w-0 flex-1 cursor-pointer items-center gap-3 rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#edf3ef] text-primary"><FileText className="size-5" /></span><span className="min-w-0"><span className="block truncate text-sm font-semibold text-ink">{item.title}</span><span className="mt-1 block text-xs text-muted-foreground">{item.claimant} · {item.submitDate} · {item.expenseIds.length} 笔费用 / {item.invoiceIds.length} 张发票</span></span></button><div className="flex items-center justify-between gap-3 md:justify-end"><StatusPill status={item.status} /><span className="min-w-24 text-right font-mono text-base font-semibold text-ink">{money(reimbursementAmount(item, expenses))}</span>{actionFor(item) ? <Button type="button" variant="outline" onClick={() => advance(item)} className="h-11">{actionFor(item)}<ArrowRight /></Button> : <Button type="button" variant="ghost" onClick={() => setSelected(item)} className="h-11">查看详情</Button>}</div></div></div>)}</div>}
+      {filtered.length === 0 ? <EmptyState title="没有匹配的报销单" description="调整状态或搜索条件，或者将未报销费用合并成新报销单。" action="新建报销单" onAction={() => setCreateOpen(true)} /> : <div className="divide-y divide-border">{filtered.map((item) => <div key={item.id} className="p-4 transition-colors hover:bg-[#f8faf8] md:px-6 md:py-5"><div className="flex flex-col gap-4 md:flex-row md:items-center"><div className="flex min-w-0 flex-1 items-center gap-2"><input type="checkbox" aria-label={`选择报销单 ${item.title}`} checked={selectedIds.includes(item.id)} onChange={() => toggleSelect(item.id)} className="size-4 shrink-0 cursor-pointer accent-[#176344]" /><button type="button" onClick={() => setSelected(item)} className="flex min-h-14 min-w-0 flex-1 cursor-pointer items-center gap-3 rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#edf3ef] text-primary"><FileText className="size-5" /></span><span className="min-w-0"><span className="block truncate text-sm font-semibold text-ink">{item.title}</span><span className="mt-1 block text-xs text-muted-foreground">{item.claimant} · {item.submitDate} · {item.expenseIds.length} 笔费用 / {item.invoiceIds.length} 张发票</span></span></button></div><div className="flex items-center justify-between gap-3 md:justify-end"><StatusPill status={item.status} /><span className="min-w-24 text-right font-mono text-base font-semibold text-ink">{money(reimbursementAmount(item, expenses))}</span>{actionFor(item) ? <Button type="button" variant="outline" onClick={() => advance(item)} className="h-11">{actionFor(item)}<ArrowRight /></Button> : <Button type="button" variant="ghost" onClick={() => setSelected(item)} className="h-11">查看详情</Button>}</div></div></div>)}</div>}
     </section>
 
     <ReimbursementDialog open={createOpen} onOpenChange={setCreateOpen} />

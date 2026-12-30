@@ -5,6 +5,8 @@
 import { chromium } from 'playwright'
 import { existsSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
+import os from 'node:os'
+import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 
@@ -13,6 +15,10 @@ const output = path.join(process.cwd(), 'verification')
 await mkdir(output, { recursive: true })
 
 const chromePath = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+
+const nodeRequire = createRequire(path.join(process.cwd(), 'server', 'package.json'))
+const ExcelJS = nodeRequire('exceljs')
+
 const browser = await chromium.launch({
   ...(existsSync(chromePath) ? { executablePath: chromePath } : {}),
   headless: true,
@@ -77,6 +83,12 @@ try {
   await fin.page.getByLabel('销售方税号').fill('91310115MA7F2P8N4K')
   await fin.page.getByLabel('价税合计').fill('456.78')
   await fin.page.getByLabel('税额').fill('26.15')
+  await fin.page.getByRole('dialog').getByText(/末位应为 4/).first().waitFor()
+  await fin.page.getByRole('button', { name: '确认并保存' }).click()
+  await fin.page.getByRole('dialog').getByRole('alert').filter({ hasText: '末位应为 4' }).waitFor({ timeout: 15000 })
+  pass('录入税号校验位抄错时显示红字警告并由后端拦截保存')
+  await fin.page.getByLabel('销售方税号').fill('91310115MA7F2P8N44')
+  await fin.page.getByRole('dialog').getByText('✓ 税号校验位正确').first().waitFor()
   await fin.page.getByRole('button', { name: '确认并保存' }).click()
   const invoiceRow = fin.page.locator('tr', { hasText: seller })
   await invoiceRow.waitFor({ timeout: 15000 })
@@ -176,6 +188,11 @@ try {
   await fin.page.locator('input[type=file]').setInputFiles(pdfPath)
   await fin.page.getByRole('heading', { name: '确认识别结果' }).waitFor({ timeout: 30000 })
   await fin.page.getByText(/已自动填入全部 8 项关键信息/).waitFor({ timeout: 10000 })
+  await fin.page.getByRole('dialog').getByText(/末位应为 G/).first().waitFor()
+  await fin.page.getByLabel('购买方税号').fill('91310115MA1K4X8W6G')
+  await fin.page.getByLabel('销售方税号').fill('91310115MA7F2P8N44')
+  await fin.page.getByRole('dialog').getByText('✓ 税号校验位正确').nth(1).waitFor()
+  pass('PDF 解析原样提取票面税号并在识别有误时给出校验位提示，人工修正后可保存')
   await fin.page.getByRole('button', { name: '确认并保存' }).click()
   const pdfRow = fin.page.locator('tr', { hasText: '上海测试印刷服务有限公司' }).first()
   await pdfRow.waitFor({ timeout: 15000 })
@@ -604,6 +621,157 @@ try {
   await emp.page.getByRole('heading', { level: 1, name: '设置与规划' }).waitFor()
   assert(await emp.page.getByRole('region', { name: '自动备份设置' }).count() === 0, '普通员工设置页不应看到自动备份卡片')
   pass('普通员工在设置页不显示自动备份与恢复卡片')
+
+  // ===== P0 新功能浏览器验收 =====
+  // P0-1：报销单勾选 → 导出 Excel → 打印预览弹窗 → 发票原件 ZIP → 批量打款跳过非待打款单据并列出原因
+  await fin.page.getByRole('link', { name: '报销管理' }).click()
+  await fin.page.getByRole('heading', { level: 1, name: '报销管理' }).waitFor()
+  const rowCheckboxes = fin.page.locator('input[aria-label^="选择报销单"]')
+  await rowCheckboxes.first().waitFor({ timeout: 15000 })
+  await rowCheckboxes.nth(0).check()
+  await rowCheckboxes.nth(1).check()
+  const batchBar = fin.page.getByRole('region', { name: '批量处理报销单' })
+  await batchBar.getByText('已勾选').waitFor()
+  const [excelDl] = await Promise.all([
+    fin.page.waitForEvent('download', { timeout: 20000 }),
+    batchBar.getByRole('button', { name: '导出报销单 Excel' }).click(),
+  ])
+  assert(excelDl.suggestedFilename().endsWith('.xlsx'), `报销单导出文件名不正确：${excelDl.suggestedFilename()}`)
+  const tmpUiDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mingxi-p0-ui-'))
+  const excelPath = path.join(tmpUiDir, 'export.xlsx')
+  await excelDl.saveAs(excelPath)
+  const exportedWb = new ExcelJS.Workbook()
+  await exportedWb.xlsx.readFile(excelPath)
+  assert(JSON.stringify(exportedWb.worksheets[0].getSheetValues()).includes('报销人（签字）'), '浏览器下载的 Excel 缺少签字栏')
+  pass('勾选多张报销单后一键下载带合计与签字栏的报销单 Excel')
+
+  const [printPopup] = await Promise.all([
+    fin.context.waitForEvent('page', { timeout: 10000 }),
+    batchBar.getByRole('button', { name: '打印 / 另存 PDF' }).click(),
+  ])
+  await printPopup.waitForSelector('h1')
+  assert((await printPopup.locator('h1').textContent())?.trim() === '报销单', '打印预览窗口标题不正确')
+  await printPopup.close()
+  pass('打印 / 另存 PDF 可打开横向 A4 排版并带四方签字栏')
+
+  await batchBar.getByRole('button', { name: '批量登记打款' }).click()
+  const batchDialog = fin.page.getByRole('dialog')
+  await batchDialog.waitFor()
+  const confirmCheck = batchDialog.locator('input[type="checkbox"]')
+  const submitPayBtn = batchDialog.locator('button[type="submit"]')
+  assert(await submitPayBtn.isDisabled(), '未勾选网银已付款确认时批量打款按钮应保持禁用')
+  await confirmCheck.check()
+  await submitPayBtn.click()
+  await batchDialog.getByText('未打款单据及原因').first().waitFor({ timeout: 20000 }).catch(async () => {
+    // 若恰好选中的都是待打款（批量成功），则结果页同样有效
+    await batchDialog.getByText('本次打款金额').waitFor({ timeout: 5000 })
+  })
+  await batchDialog.getByRole('button', { name: '完成' }).click()
+  pass('批量打款弹窗强制确认网银已付款，提交后展示逐张结果与未通过原因')
+
+  await fin.page.getByLabel('搜索报销单').fill('P0批量打款目标')
+  await fin.page.locator('input[aria-label^="选择报销单"]').first().check()
+  const [zipDl] = await Promise.all([
+    fin.page.waitForEvent('download', { timeout: 20000 }),
+    fin.page.getByRole('region', { name: '批量处理报销单' }).getByRole('button', { name: '下载发票原件 ZIP' }).click(),
+  ])
+  assert(zipDl.suggestedFilename().endsWith('.zip'), `ZIP 文件名不正确：${zipDl.suggestedFilename()}`)
+  pass('勾选带原件报销单可下载发票原件 ZIP 压缩包')
+  await fin.page.getByLabel('搜索报销单').fill('')
+
+  // P0-3：费用 Excel 模板下载与导入（成功行与失败行同时在结果表呈现）
+  await fin.page.getByRole('link', { name: '费用记录' }).click()
+  await fin.page.getByRole('button', { name: 'Excel 批量导入' }).click()
+  const importDlg = fin.page.getByRole('dialog')
+  await importDlg.getByRole('heading', { name: 'Excel 批量导入费用' }).waitFor()
+  const [tplDl] = await Promise.all([
+    fin.page.waitForEvent('download', { timeout: 15000 }),
+    importDlg.getByRole('button', { name: '下载导入模板' }).click(),
+  ])
+  assert(tplDl.suggestedFilename().endsWith('.xlsx'), '导入模板下载格式不正确')
+  const uiImportTitle = `UI导入打车费${Math.floor(1000 + Math.random() * 8999)}`
+  const importWb = new ExcelJS.Workbook()
+  const importWs = importWb.addWorksheet('费用批量导入模板')
+  importWs.getRow(1).values = ['费用日期', '报销人姓名', '费用用途', '金额（元）', '类别', '付款方式', '供应商/商户', '发票号码（选填）', '备注']
+  importWs.getRow(2).values = ['2026-12-30', '', uiImportTitle, 66.66, '差旅交通', '员工垫付', '打车公司', '', '']
+  importWs.getRow(3).values = ['2026-12-30', '', 'UI坏金额行', -12, '其他', '现金', '', '', '']
+  const importBuf = Buffer.from(await importWb.xlsx.writeBuffer())
+  await importDlg.getByLabel('选择费用导入 Excel').setInputFiles({
+    name: 'ui-import.xlsx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    buffer: importBuf,
+  })
+  await importDlg.getByRole('button', { name: '开始导入' }).click()
+  await importDlg.getByText('成功导入 1 条').waitFor({ timeout: 20000 })
+  await importDlg.getByText('未导入 1 条').waitFor()
+  await importDlg.getByText(/金额「-12」无效/).waitFor()
+  await importDlg.getByRole('button', { name: '完成' }).click()
+  await fin.page.getByText(uiImportTitle).first().waitFor({ timeout: 15000 })
+  pass('费用页通过 Excel 模板批量导入，成功记录立即入账且坏行红字列出原因')
+
+  // P0-2 / P0-4：票据工具页（税号校验、大写、模拟斜拍纸张裁正合成 PDF、PDF 合并与提取页）
+  await fin.page.getByRole('link', { name: '票据工具' }).click()
+  await fin.page.getByRole('heading', { level: 1, name: '票据工具' }).waitFor()
+  await fin.page.getByLabel('待校验税号').fill('91321391MAEJDEQK8C')
+  await fin.page.getByText('18 位统一社会信用代码格式与 GB 32100 校验位均正确').waitFor()
+  await fin.page.getByLabel('待校验税号').fill('91310115MA1K4X8W6P')
+  await fin.page.getByText(/末位应为 G/).waitFor()
+  await fin.page.getByLabel('第 1 行单价').fill('74.95')
+  await fin.page.getByLabel('第 1 行数量').fill('2')
+  assert((await fin.page.getByTestId('chinese-amount').textContent()) === '壹佰肆拾玖元玖角', '中文大写计算结果错误')
+  pass('工具页税号国标校验位与大写金额实时计算正确')
+
+  const photoDataUrl = await fin.page.evaluate(() => {
+    const c = document.createElement('canvas')
+    c.width = 800; c.height = 600
+    const ctx = c.getContext('2d')
+    ctx.fillStyle = '#2b2b2b'; ctx.fillRect(0, 0, 800, 600)
+    ctx.save()
+    ctx.translate(400, 300); ctx.rotate(-0.22)
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(-260, -170, 520, 340)
+    ctx.fillStyle = '#222222'; ctx.font = '28px sans-serif'
+    ctx.fillText('打车电子发票 74.95', -190, -40)
+    ctx.fillRect(-200, 20, 400, 8)
+    ctx.fillRect(-200, 50, 300, 8)
+    ctx.restore()
+    return c.toDataURL('image/png')
+  })
+  const photoBuffer = Buffer.from(photoDataUrl.split(',')[1], 'base64')
+  await fin.page.getByLabel('添加票据照片').setInputFiles({ name: 'skewed-ticket.png', mimeType: 'image/png', buffer: photoBuffer })
+  await fin.page.getByText(/第 1 页· 已裁正/).waitFor({ timeout: 15000 })
+  const [imgPdfDl] = await Promise.all([
+    fin.page.waitForEvent('download', { timeout: 20000 }),
+    fin.page.getByRole('button', { name: /合成并下载 PDF/ }).click(),
+  ])
+  const photoPdfPath = path.join(tmpUiDir, 'img.pdf')
+  await imgPdfDl.saveAs(photoPdfPath)
+  const fsMod = await import('node:fs')
+  const photoPdfBytes = fsMod.readFileSync(photoPdfPath)
+  assert(photoPdfBytes.subarray(0, 5).toString() === '%PDF-' && photoPdfBytes.length > 1500, '图片合成的 PDF 文件无效')
+  pass('斜拍票据照片自动识别边缘裁正并本地合成有效 PDF')
+
+  const secondPdfPath = photoPdfPath.replace('.pdf', '-copy.pdf')
+  fsMod.copyFileSync(photoPdfPath, secondPdfPath)
+  await fin.page.getByLabel('选择要合并的 PDF').setInputFiles([photoPdfPath, secondPdfPath])
+  const [mergeDl] = await Promise.all([
+    fin.page.waitForEvent('download', { timeout: 20000 }),
+    fin.page.getByRole('button', { name: /合并 2 个 PDF/ }).click(),
+  ])
+  const mergedPdfPath = path.join(tmpUiDir, 'merged.pdf')
+  await mergeDl.saveAs(mergedPdfPath)
+  assert(fsMod.readFileSync(mergedPdfPath).subarray(0, 5).toString() === '%PDF-', '合并 PDF 输出无效')
+  await fin.page.getByLabel('选择要处理的 PDF').setInputFiles(photoPdfPath)
+  await fin.page.getByLabel('PDF 页码范围').fill('1')
+  const [extractDl] = await Promise.all([
+    fin.page.waitForEvent('download', { timeout: 20000 }),
+    fin.page.getByRole('button', { name: '提取页码下载' }).click(),
+  ])
+  const extractPath = path.join(tmpUiDir, 'extract.pdf')
+  await extractDl.saveAs(extractPath)
+  assert(fsMod.readFileSync(extractPath).subarray(0, 5).toString() === '%PDF-', '提取页 PDF 输出无效')
+  fs.rmSync(tmpUiDir, { recursive: true, force: true })
+  pass('工具页完成本地 PDF 合并与指定页提取，临时产物已清理')
+
 
   const allErrors = [...fin.errors, ...emp.errors, ...boss.errors, ...adm.errors, ...pwdUser.errors, ...hr.errors]
   assert(allErrors.length === 0, `浏览器运行期异常：${allErrors.join(' | ')}`)
