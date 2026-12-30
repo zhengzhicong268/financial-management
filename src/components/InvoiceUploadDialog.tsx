@@ -86,6 +86,18 @@ export default function InvoiceUploadDialog({ open, onOpenChange }: Props) {
   const duplicate = draft.number && invoices.some((item) => invoiceKey(item) === invoiceKey(draft))
   const taxMismatch = draft.buyerTaxId && normalizeTaxId(draft.buyerTaxId) !== normalizeTaxId(settings.taxId)
   const nameMismatch = draft.buyerName && draft.buyerName.trim() !== settings.companyName.trim()
+  const keyFieldChecks = [
+    { label: '发票号码', ok: /^\d{8}$|^\d{20}$/.test(draft.number) },
+    { label: '开票日期', ok: Boolean(draft.date) },
+    { label: '购买方名称', ok: Boolean(draft.buyerName.trim()) },
+    { label: '购买方税号', ok: Boolean(draft.buyerTaxId.trim()) },
+    { label: '销售方名称', ok: Boolean(draft.sellerName.trim()) },
+    { label: '销售方税号', ok: Boolean(draft.sellerTaxId.trim()) },
+    { label: '价税合计', ok: Number(draft.amount) > 0 },
+    { label: '税额', ok: draft.taxAmount !== '' && Number(draft.taxAmount) >= 0 },
+  ]
+  const filledCount = keyFieldChecks.filter((item) => item.ok).length
+  const missingFieldLabels = keyFieldChecks.filter((item) => !item.ok).map((item) => item.label)
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault()
@@ -147,6 +159,11 @@ export default function InvoiceUploadDialog({ open, onOpenChange }: Props) {
         </>}
 
         {stage === 'review' && <form onSubmit={submit} className="space-y-5">
+          {draft.source !== '手工录入' && (missingFieldLabels.length === 0 ? (
+            <div role="status" className="rounded-xl border border-[#c9dfd0] bg-[#eff7f2] px-4 py-3 text-sm text-[#1d563d]">已自动填入全部 {keyFieldChecks.length} 项关键信息（含税额与费用类别），你只需核对无误后确认保存。</div>
+          ) : (
+            <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">已自动填入 {filledCount}/{keyFieldChecks.length} 项关键信息；以下字段未能自动确定，请核对补充：{missingFieldLabels.join('、')}。</div>
+          ))}
           <div className="grid gap-5 lg:grid-cols-[minmax(0,0.72fr)_minmax(0,1.28fr)]">
             <div>
               {previewUrl ? <img src={previewUrl} alt="待确认的发票原始图片" className="max-h-72 w-full rounded-xl border border-border object-contain" /> : <div className="flex min-h-44 flex-col items-center justify-center rounded-xl border border-border bg-[#f5f7f6] p-6 text-center"><FileText className="size-9 text-primary/60" /><p className="mt-3 break-all text-sm font-medium text-ink">{draft.fileName || '手工录入发票'}</p><p className="mt-2 text-xs text-muted-foreground">{draft.source}</p></div>}
