@@ -21,6 +21,7 @@ import { RequestsModule } from './modules/requests/requests.module'
 import { NotificationsModule } from './modules/notifications/notifications.module'
 import { PayrollModule } from './modules/payroll/payroll.module'
 import { DownloadsModule } from './modules/downloads/downloads.module'
+import { PartnersModule } from './modules/partners/partners.module'
 
 @Module({
   imports: [
@@ -42,6 +43,7 @@ import { DownloadsModule } from './modules/downloads/downloads.module'
     PayrollModule,
     HealthModule,
     DownloadsModule,
+    PartnersModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: AuthGuard },

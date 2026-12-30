@@ -511,6 +511,57 @@ model BankStatementLine {
   @@map("bank_statement_lines")
 }
 
+model BusinessPartner {
+  id            String    @id @default(uuid()) @db.Uuid
+  companyId     String    @db.Uuid
+  type          String    @default("SUPPLIER")
+  name          String
+  taxId         String    @default("")
+  contactName   String    @default("")
+  contactPhone  String    @default("")
+  bankName      String    @default("")
+  bankAccount   String    @default("")
+  category      String    @default("其他")
+  notes         String    @default("")
+  enabled       Boolean   @default(true)
+  createdById   String    @db.Uuid
+  deletedAt     DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([companyId, type])
+  @@index([companyId, enabled])
+  @@map("business_partners")
+}
+
+model PaymentPlan {
+  id               String    @id @default(uuid()) @db.Uuid
+  companyId        String    @db.Uuid
+  code             String
+  partnerId        String?   @db.Uuid
+  partnerName      String
+  invoiceId        String?   @db.Uuid
+  title            String
+  amountCents      BigInt
+  plannedDate      DateTime  @db.Date
+  status           String    @default("PENDING")
+  paymentMethod    String    @default("银行转账")
+  paymentReference String    @default("")
+  paidAt           DateTime?
+  paidById         String?   @db.Uuid
+  paidByName       String    @default("")
+  cancelledAt      DateTime?
+  cancelReason     String    @default("")
+  notes            String    @default("")
+  createdById      String    @db.Uuid
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@unique([companyId, code])
+  @@index([companyId, status, plannedDate])
+  @@map("payment_plans")
+}
+
 model Notification {
   id              String    @id @default(uuid()) @db.Uuid
   companyId       String    @db.Uuid

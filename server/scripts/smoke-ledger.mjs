@@ -698,4 +698,51 @@ assert((await admin.call('POST', '/cashflow/bank-statements/import', bankImportB
 const bankAfter = await finance.call('GET', '/cashflow?month=2026-03')
 assert(bankAfter.json.items.filter((i) => i.amount === 321.45 || i.amount === 1500).length === 2, '银行流水对账过程不应重复生成或篡改收支台账金额')
 
+const partnerInvalidTax = await finance.call('POST', '/business-partners', { type: 'SUPPLIER', name: `错误税号供应商${suffix}`, taxId: '91310115MA1K4X8W6P' })
+assert(partnerInvalidTax.status === 400 && partnerInvalidTax.text.includes('末位应为 G'), `供应商税号校验位错误未被拦截：${partnerInvalidTax.text}`)
+
+const partnerCreate = await finance.call('POST', '/business-partners', { type: 'SUPPLIER', name: `冒烟月结供应商${suffix}`, taxId: '91310115MA1K4X8W6G', category: '办公用品', bankName: '工商银行测试支行', bankAccount: '6222001122334455' })
+assert((partnerCreate.status === 200 || partnerCreate.status === 201) && partnerCreate.json.name, `创建供应商档案失败：${partnerCreate.text}`)
+const partnerId = partnerCreate.json.id
+assert((await finance.call('POST', '/business-partners', { type: 'SUPPLIER', name: `冒烟月结供应商${suffix}` })).status === 409, '同名往来单位重复建档未被 409 拦截')
+assert((await smEmp1.call('GET', '/business-partners')).status === 403, '普通员工可查看往来单位档案')
+assert((await admin.call('GET', '/business-partners')).status === 403 && (await admin.call('POST', '/business-partners', { name: 'admin越权供应商' })).status === 403, 'admin 访问往来单位接口未被拒绝')
+
+const candidatesRes = await finance.call('GET', '/business-partners/invoice-candidates')
+assert(candidatesRes.status === 200 && Array.isArray(candidatesRes.json.items) && candidatesRes.json.items.every((c) => c.name !== `冒烟月结供应商${suffix}`), '从发票提取供应商候选未排除已建档单位')
+if (candidatesRes.json.items.length > 0) {
+  const batch1 = await finance.call('POST', '/business-partners/batch-import', { items: candidatesRes.json.items.slice(0, 3).map((c) => ({ name: c.name, taxId: c.taxId, category: c.category })) })
+  assert((batch1.status === 200 || batch1.status === 201) && batch1.json.created >= 1, `从发票批量导入供应商失败：${batch1.text}`)
+  const batch2 = await finance.call('POST', '/business-partners/batch-import', { items: candidatesRes.json.items.slice(0, 3).map((c) => ({ name: c.name, taxId: c.taxId, category: c.category })) })
+  assert(batch2.json.created === 0 && batch2.json.skipped === Math.min(3, candidatesRes.json.items.length), '批量导入重复供应商未跳过')
+}
+
+const yesterdayStr = new Date(Date.now() - 86400000).toISOString().slice(0, 10)
+const planCreate = await finance.call('POST', '/payment-plans', { partnerId, title: `冒烟逾期房租计划${suffix}`, amount: 567.89, plannedDate: yesterdayStr })
+assert((planCreate.status === 200 || planCreate.status === 201) && planCreate.json.overdue === true, `创建逾期付款计划失败：${planCreate.text}`)
+const planId = planCreate.json.id
+
+const planFromInvoice = await finance.call('POST', '/payment-plans', { invoiceId, plannedDate: '2027-01-15' })
+assert((planFromInvoice.status === 200 || planFromInvoice.status === 201) && Number(planFromInvoice.json.amount) > 0 && planFromInvoice.json.partnerName, `从发票关联创建计划未自动带出金额：${planFromInvoice.text}`)
+
+assert((await boss.call('POST', `/payment-plans/${planId}/confirm-payment`, { paymentMethod: '银行转账' })).status === 403, 'BOSS 不应能确认付款计划打款')
+const planByBoss = await boss.call('POST', '/payment-plans', { partnerName: `BOSS创建的计划单位${suffix}`, title: 'BOSS排期计划', amount: 120, plannedDate: '2027-02-01' })
+assert((planByBoss.status === 200 || planByBoss.status === 201) && [200, 201].includes((await boss.call('POST', `/payment-plans/${planByBoss.json.id}/cancel`, { reason: '计划调整' })).status), 'BOSS 新建或取消付款计划失败')
+
+const confirmPay = await finance.call('POST', `/payment-plans/${planId}/confirm-payment`, { paymentDate: yesterdayStr, paymentMethod: '银行转账', paymentReference: `SMOKE-REF-${suffix}` })
+assert((confirmPay.status === 200 || confirmPay.status === 201) && confirmPay.json.status === 'PAID', `财务确认付款计划失败：${confirmPay.text}`)
+assert((await finance.call('POST', `/payment-plans/${planId}/confirm-payment`, { paymentMethod: '银行转账' })).status === 409, '重复确认同一付款计划未被拦截')
+const cfAfterPlanPay = await finance.call('GET', '/cashflow?month=' + yesterdayStr.slice(0, 7))
+const planCashItem = cfAfterPlanPay.json.items.find((i) => i.sourceType === 'PAYMENT_PLAN' && Math.abs(i.amount - 567.89) < 0.001)
+assert(Boolean(planCashItem) && planCashItem.editable === false && planCashItem.counterparty === `冒烟月结供应商${suffix}`, '确认付款后未自动生成锁定防重的 PAYMENT_PLAN 现金流')
+assert((await finance.call('PATCH', `/cashflow/${planCashItem.id}`, { amount: 1 })).status === 400, '付款计划自动流水可被手工篡改金额')
+assert((await finance.call('POST', `/payment-plans/${planId}/cancel`, { reason: '试图直接取消已付款' })).status === 400, '已付款计划未先撤销付款竟可直接取消')
+
+assert((await boss.call('POST', `/payment-plans/${planId}/undo-payment`)).status === 403, 'BOSS 不应能撤销付款')
+const undoPlanPay = await finance.call('POST', `/payment-plans/${planId}/undo-payment`)
+assert((undoPlanPay.status === 200 || undoPlanPay.status === 201) && undoPlanPay.json.status === 'PENDING', '财务撤销付款失败')
+const cfAfterUndo = await finance.call('GET', '/cashflow?month=' + yesterdayStr.slice(0, 7))
+assert(!cfAfterUndo.json.items.some((i) => i.sourceType === 'PAYMENT_PLAN' && Math.abs(i.amount - 567.89) < 0.001), '撤销付款后对应自动现金流未移除')
+assert((await finance.call('POST', `/payment-plans/${planId}/cancel`, { reason: '供应商更换' })).json.status === 'CANCELLED', '撤销付款后取消计划失败')
+
 console.log(`API_LEDGER_SMOKE_PASS checks=${checks} company=${boot.json.company.name} invoice=${invoiceId} paidReimbursement=${rid}`)

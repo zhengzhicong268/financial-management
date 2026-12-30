@@ -24,6 +24,7 @@ const navigation = [
   { to: '/projects', label: '项目预算', icon: FolderKanban, companyOnly: true, businessOnly: true },
   { to: '/requests', label: '申请与借款', icon: Wallet, businessOnly: true },
   { to: '/cashflow', label: '收支台账', icon: Landmark, companyOnly: true, businessOnly: true },
+  { to: '/partners', label: '往来与付款', icon: Building2, companyOnly: true, businessOnly: true },
   { to: '/payroll', label: '薪酬核算', icon: Banknote, payrollNav: true, businessOnly: true },
   { to: '/reports', label: '报表分析', icon: CircleDollarSign },
   { to: '/accounts', label: '账号管理', icon: UsersRound, managementOnly: true },
