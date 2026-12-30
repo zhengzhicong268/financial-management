@@ -153,7 +153,7 @@ export default function AccountManagement() {
     <section className="mt-6 grid gap-4 lg:grid-cols-3">
       <div className={`rounded-2xl border p-5 ${user.role === 'hr' ? 'border-[#9fc4ac] bg-[#f3f8f4]' : 'border-border bg-[#fcfdfc]'}`}><div className="text-sm font-semibold text-ink">人事的管理范围</div><p className="mt-2 text-sm leading-6 text-muted-foreground">查看并维护员工账号，可修改员工姓名、密码和启停状态；不能创建或修改 BOSS、财务、人事及 admin 账号。</p></div>
       <div className={`rounded-2xl border p-5 ${user.role === 'boss' ? 'border-[#9fc4ac] bg-[#f3f8f4]' : 'border-border bg-[#fcfdfc]'}`}><div className="text-sm font-semibold text-ink">BOSS 的管理范围</div><p className="mt-2 text-sm leading-6 text-muted-foreground">维护员工、财务和人事账号；不能修改其他 BOSS 或 admin。报销审批与账号管理相互独立。</p></div>
-      <div className={`rounded-2xl border p-5 ${user.role === 'admin' ? 'border-[#9fc4ac] bg-[#f3f8f4]' : 'border-border bg-[#fcfdfc]'}`}><div className="text-sm font-semibold text-ink">admin 最高管理员</div><p className="mt-2 text-sm leading-6 text-muted-foreground">管理全部角色与账号，可查看报销统计和数据修正工单；按生产规则不直接审批或登记打款。系统始终保留至少一个启用中的 admin。</p></div>
+      <div className={`rounded-2xl border p-5 ${user.role === 'admin' ? 'border-[#9fc4ac] bg-[#f3f8f4]' : 'border-border bg-[#fcfdfc]'}`}><div className="text-sm font-semibold text-ink">admin 最高管理员</div><p className="mt-2 text-sm leading-6 text-muted-foreground">维护与开发测试专用账号：管理全部角色与系统维护、提交并配合数据修正工单，可只读核查发票/费用/报销台账；不纳入薪资档案与项目预算，不直接录入票据、审批或打款。系统始终保留至少一个启用中的 admin。</p></div>
     </section>
 
     {createOpen && <CreateAccountDialog roles={manageableRoles} onClose={() => setCreateOpen(false)} onCreate={createAccount} />}

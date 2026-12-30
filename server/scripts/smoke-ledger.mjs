@@ -597,6 +597,15 @@ assert((await admin.call('GET', '/payroll/profiles')).status === 403, 'admin 可
 assert((await bkHrClient.call('GET', '/payroll/records')).status === 403, '人事角色可查看工资发放记录')
 assert((await boss.call('GET', '/payroll/records')).status === 200, 'BOSS 应可查看工资核算记录')
 assert((await smEmp1.call('GET', '/payroll/rates')).status === 200, '员工个人工资测算无法获取比例参数')
+// admin 为纯维护/开发测试账号：不进薪资档案与核算，不可写项目预算；人事/BOSS 不可授予 admin 角色
+const adminUserId = (await admin.call('GET', '/auth/me')).json.user.id
+assert(adminUserId && (await finance.call('PUT', `/payroll/profiles/${adminUserId}`, { employeeType: 'REGULAR', baseSalary: 8000 })).status === 400, 'admin 薪资档案未被后端拦截')
+const allSalaryProfiles = (await finance.call('GET', '/payroll/profiles')).json
+assert(allSalaryProfiles.every((row) => row.userId !== adminUserId), '全员薪资档案列表泄露 admin 记录')
+assert((await finance.call('POST', '/payroll/calculate', { period: '2026-03', userIds: [adminUserId] })).json.updatedCount === 0, 'admin 被纳入月度工资核算')
+assert((await admin.call('POST', '/projects', { name: 'admin越权项目', budget: 100 })).status === 403, 'admin 创建项目预算未被拒绝')
+assert((await boss.call('POST', '/accounts', { username: `bossmkadmin-${suffix}`, name: '越权', role: 'admin', password })).status === 403, 'BOSS 可创建 admin 角色')
+assert((await bkHrClient.call('POST', '/accounts', { username: `hrmkadmin-${suffix}`, name: '越权', role: 'admin', password })).status === 403, '人事可创建 admin 角色')
 
 await finance.call('PUT', '/payroll/config', { pensionRateBp: 800, medicalRateBp: 200, medicalFixed: 10, unemploymentRateBp: 50, housingFundRateBp: 1000, companyHousingFundRateBp: 1000 })
 const emp1SalaryUserId = (await smEmp1.call('GET', '/auth/me')).json.user.id

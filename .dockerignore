@@ -1,0 +1,12 @@
+node_modules
+dist
+.git
+verification
+backups
+certs
+tools
+server/node_modules
+server/dist
+server/storage
+server/.env
+.env.production

@@ -166,20 +166,27 @@ try {
   await adm.page.getByText(`账号 界面测试员工 已创建`).waitFor({ timeout: 15000 })
   pass('admin 在界面创建数据库账号成功')
 
+  for (const hiddenNav of ['薪酬核算', '收支台账', '项目预算', '申请与借款', '报销统计']) {
+    assert((await adm.page.getByRole('link', { name: hiddenNav, exact: true }).count()) === 0, `admin 侧边栏出现业务入口 ${hiddenNav}`)
+  }
   await adm.page.getByRole('link', { name: '发票管理' }).click()
   await adm.page.getByLabel('搜索发票').fill(seller)
   await adm.page.locator('tr', { hasText: seller }).waitFor()
-  await adm.page.getByRole('button', { name: '上传发票' }).click()
-  await adm.page.getByRole('button', { name: '手动录入' }).click()
-  await adm.page.getByLabel('发票号码').fill('99887766')
-  await adm.page.getByLabel('销售方名称').fill('admin越权测试公司')
-  await adm.page.getByLabel('价税合计').fill('10')
-  await adm.page.getByRole('button', { name: '确认并保存' }).click()
-  const alert = adm.page.getByRole('alert').last()
-  await alert.waitFor({ timeout: 10000 })
-  const alertText = await alert.textContent()
-  assert(alertText.includes('权限') || alertText.includes('admin'), `admin 录入被拒提示不符合预期：${alertText}`)
-  pass('admin 可查看全公司台账，但尝试录入发票被后端拒绝并在界面明确提示')
+  assert((await adm.page.getByRole('button', { name: '上传发票' }).count()) === 0, 'admin 发票页仍显示上传发票按钮')
+  assert((await adm.page.getByRole('button', { name: '记为费用' }).count()) === 0, 'admin 发票页仍显示记为费用按钮')
+  const adminDirectPost = await adm.page.evaluate(async () => {
+    const r = await fetch('/api/v1/invoices', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-csrf-token': sessionStorage.getItem('mingxi-csrf-token-v1') || '' },
+      body: JSON.stringify({ number: '99887766', date: '2026-12-30', buyerName: 'E2E', sellerName: 'admin越权测试公司', amount: 10 }),
+    })
+    return r.status
+  })
+  assert(adminDirectPost === 403, `admin 绕过界面直发 POST 未被后端拒绝：${adminDirectPost}`)
+  await adm.page.getByRole('link', { name: '报销管理' }).click()
+  await adm.page.getByRole('heading', { level: 1, name: '报销管理' }).waitFor()
+  assert((await adm.page.getByRole('button', { name: '新建报销单' }).count()) === 0, 'admin 报销页仍显示新建报销单按钮')
+  pass('admin 仅保留只读核查与维护菜单（无业务导航/录入按钮），绕过界面直发写请求也被后端 403 拒绝')
 
   // 8. 真实 PDF 原文件上传持久化、详情页在线预览与下载回环
   await fin.page.getByRole('link', { name: '发票管理' }).click()

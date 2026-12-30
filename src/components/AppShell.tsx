@@ -19,10 +19,10 @@ const navigation = [
   { to: '/expenses', label: '费用记录', icon: WalletCards },
   { to: '/reimbursements', label: '报销管理', icon: ReceiptText },
   { to: '/reimbursement-stats', label: '报销统计', icon: ChartColumnIncreasing, managerOnly: true },
-  { to: '/projects', label: '项目预算', icon: FolderKanban, companyOnly: true },
-  { to: '/requests', label: '申请与借款', icon: Wallet },
-  { to: '/cashflow', label: '收支台账', icon: Landmark, companyOnly: true },
-  { to: '/payroll', label: '薪酬核算', icon: Banknote, payrollNav: true },
+  { to: '/projects', label: '项目预算', icon: FolderKanban, companyOnly: true, businessOnly: true },
+  { to: '/requests', label: '申请与借款', icon: Wallet, businessOnly: true },
+  { to: '/cashflow', label: '收支台账', icon: Landmark, companyOnly: true, businessOnly: true },
+  { to: '/payroll', label: '薪酬核算', icon: Banknote, payrollNav: true, businessOnly: true },
   { to: '/reports', label: '报表分析', icon: CircleDollarSign },
   { to: '/accounts', label: '账号管理', icon: UsersRound, managementOnly: true },
   { to: '/repairs', label: '数据修正', icon: FileCog, repairOnly: true },
@@ -35,7 +35,8 @@ export default function AppShell() {
   const { user, roleLabel, logout, canViewReimbursementStats, canManageAccounts } = useAuth()
   const canViewRepairs = Boolean(user && ['admin', 'finance', 'boss'].includes(user.role))
   const isCompanyViewer = Boolean(user && ['finance', 'boss', 'admin'].includes(user.role))
-  const navItems = navigation.filter((item) => (!item.managerOnly || canViewReimbursementStats) && (!item.managementOnly || canManageAccounts) && (!('repairOnly' in item && item.repairOnly) || canViewRepairs) && (!('companyOnly' in item && item.companyOnly) || isCompanyViewer)).map((item) => ('payrollNav' in item && item.payrollNav && user?.role !== 'finance' && user?.role !== 'boss' ? { ...item, label: '个人工资核算' } : item))
+  const isAdmin = user?.role === 'admin'
+  const navItems = navigation.filter((item) => (!item.managerOnly || (canViewReimbursementStats && !isAdmin)) && (!item.managementOnly || canManageAccounts) && (!('repairOnly' in item && item.repairOnly) || canViewRepairs) && (!('companyOnly' in item && item.companyOnly) || isCompanyViewer) && (!('businessOnly' in item && item.businessOnly) || !isAdmin)).map((item) => ('payrollNav' in item && item.payrollNav && user?.role !== 'finance' && user?.role !== 'boss' ? { ...item, label: '个人工资核算' } : item))
   const [mobileOpen, setMobileOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [noticesOpen, setNoticesOpen] = useState(false)

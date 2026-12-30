@@ -7,12 +7,15 @@ import { PageHeader, StatusPill } from '@/components/shared'
 import InvoiceUploadDialog from '@/components/InvoiceUploadDialog'
 import ExpenseDialog from '@/components/ExpenseDialog'
 import { useFinance } from '@/hooks/useFinanceData'
+import { useAuth } from '@/hooks/useAuth'
 import { categories, currentMonth, money, monthLabel, reimbursementAmount, shortDate } from '@/lib/finance'
 
 const chartColors = ['#176344', '#d0835e', '#6a8d9c', '#9c8b62', '#65746c', '#a1b6a9', '#b77676', '#8794a1']
 
 export default function Dashboard() {
   const { expenses, reimbursements, settings } = useFinance()
+  const { user } = useAuth()
+  const isAdmin = user?.role === 'admin'
   const [month, setMonth] = useState(currentMonth())
   const [uploadOpen, setUploadOpen] = useState(false)
   const [expenseOpen, setExpenseOpen] = useState(false)
@@ -39,8 +42,8 @@ export default function Dashboard() {
   return <>
     <PageHeader title={`${monthLabel(month)}财务总览`} description="汇总费用、发票与报销进度，让待办和异常尽早浮出来。">
       <input aria-label="选择统计月份" type="month" value={month} onChange={(event) => setMonth(event.target.value)} className="h-11 rounded-lg border border-input bg-white px-3 text-sm text-ink outline-none focus-visible:ring-2 focus-visible:ring-ring" />
-      <Button type="button" variant="outline" onClick={() => setExpenseOpen(true)} className="h-11 bg-white"><Plus />记录费用</Button>
-      <Button type="button" onClick={() => setUploadOpen(true)} className="h-11"><FilePlus2 />上传发票</Button>
+      {!isAdmin && <Button type="button" variant="outline" onClick={() => setExpenseOpen(true)} className="h-11 bg-white"><Plus />记录费用</Button>}
+      {!isAdmin && <Button type="button" onClick={() => setUploadOpen(true)} className="h-11"><FilePlus2 />上传发票</Button>}
     </PageHeader>
 
     <section className="overflow-hidden rounded-2xl bg-[#173f31] text-white shadow-[0_16px_50px_rgba(23,63,49,0.10)]">

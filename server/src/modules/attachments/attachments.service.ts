@@ -1,13 +1,13 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { createHash, randomUUID } from 'node:crypto'
-import { promises as fs } from 'node:fs'
 import path from 'node:path'
 
 import { PrismaService } from '../../prisma/prisma.service'
 import type { AuthContext } from '../../common/auth.types'
 import { canAccessInvoice } from '../../common/permissions'
 import { toJsonValue } from '../../common/json'
+import { createStorageDriver, LocalStorageDriver, type AttachmentStorageDriver } from './storage'
 
 const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
 
@@ -36,7 +36,7 @@ const RULES: AllowedTypeRule[] = [
 ]
 
 function safeOriginalName(input: string): string {
-  const base = path.basename(input.replace(/\\/g, '/')).replace(/[\u0000-\u001f<>:"/\\|?*]/g, '').trim()
+  const base = path.basename(input.replace(/\\/g, "/")).replace(/[\u0000-\u001f<>:"/\\|?*]/g, "").trim()
   return (base || 'attachment').slice(0, 200)
 }
 
@@ -53,18 +53,13 @@ export function serializeAttachmentMeta(item: { id: string; originalFilename: st
 
 @Injectable()
 export class AttachmentsService {
-  private readonly storageDir: string
+  private readonly storage: AttachmentStorageDriver
+  private readonly legacyLocal: LocalStorageDriver
 
   constructor(private readonly prisma: PrismaService, config: ConfigService) {
+    this.storage = createStorageDriver(config)
     const configured = config.get<string>('ATTACHMENT_STORAGE_DIR', '')
-    this.storageDir = path.resolve(configured || path.join(process.cwd(), 'storage', 'attachments'))
-  }
-
-  private resolveStoredPath(objectKey: string): string {
-    const root = `${this.storageDir}${path.sep}`
-    const full = path.resolve(this.storageDir, objectKey)
-    if (!full.startsWith(root)) throw new ForbiddenException({ code: 'INVALID_STORAGE_KEY', message: '非法存储路径' })
-    return full
+    this.legacyLocal = new LocalStorageDriver(path.resolve(configured || path.join(process.cwd(), 'storage', 'attachments')))
   }
 
   async upload(auth: AuthContext, input: { filename: string; mimetype: string; buffer: Buffer }, requestId?: string) {
@@ -80,16 +75,14 @@ export class AttachmentsService {
     }
 
     const sha256 = createHash('sha256').update(input.buffer).digest('hex')
-    // 同公司相同内容去重，重试上传不会生成重复文件
+    // 同公司相同内容去重，重试上传不会生成重复文件（也不会在对象存储重复写入）
     const existing = await this.prisma.attachment.findFirst({
       where: { companyId: auth.companyId, sha256, uploadStatus: 'uploaded', deletedAt: null },
     })
     if (existing) return { ...serializeAttachmentMeta(existing), deduplicated: true }
 
     const objectKey = `${auth.companyId}/${randomUUID()}.${rule.extension === 'jpeg' ? 'jpg' : rule.extension}`
-    const fullPath = this.resolveStoredPath(objectKey)
-    await fs.mkdir(path.dirname(fullPath), { recursive: true })
-    await fs.writeFile(fullPath, input.buffer, { flag: 'wx' })
+    await this.storage.put(objectKey, input.buffer, rule.canonicalMime)
 
     try {
       const created = await this.prisma.$transaction(async (tx) => {
@@ -101,7 +94,7 @@ export class AttachmentsService {
             mimeType: rule.canonicalMime,
             detectedMimeType: rule.canonicalMime,
             originalFilename: originalName,
-            objectBucket: 'local-fs',
+            objectBucket: this.storage.bucketLabel,
             objectKey,
             uploadStatus: 'uploaded',
             scanStatus: 'magic-verified',
@@ -111,7 +104,7 @@ export class AttachmentsService {
         await tx.auditLog.create({
           data: {
             companyId: auth.companyId, actorUserId: auth.userId, action: 'attachment.upload',
-            entityType: 'Attachment', entityId: row.id, afterJson: toJsonValue({ sha256, byteSize: input.buffer.length, fileName: originalName }),
+            entityType: 'Attachment', entityId: row.id, afterJson: toJsonValue({ sha256, byteSize: input.buffer.length, fileName: originalName, storage: this.storage.bucketLabel }),
             requestId: requestId || null,
           },
         })
@@ -119,8 +112,8 @@ export class AttachmentsService {
       })
       return { ...serializeAttachmentMeta(created), deduplicated: false }
     } catch (error) {
-      // 并发上传同一文件触发唯一约束或写入失败时清理孤儿文件
-      await fs.unlink(fullPath).catch(() => undefined)
+      // 并发上传同一文件触发唯一约束或写入失败时清理孤儿对象
+      await this.storage.remove(objectKey).catch(() => undefined)
       throw error
     }
   }
@@ -142,8 +135,11 @@ export class AttachmentsService {
       if (!allowed) throw new ForbiddenException({ code: 'ATTACHMENT_SCOPE_DENIED', message: '你无权查看该附件' })
     }
 
-    const buffer = await fs.readFile(this.resolveStoredPath(attachment.objectKey)).catch(() => null)
-    if (!buffer) throw new NotFoundException({ code: 'ATTACHMENT_FILE_MISSING', message: '服务器上的附件文件不存在，请联系管理员核查' })
+    // 切换对象存储后，历史上存在本地磁盘的旧附件仍从本地读取
+    const buffer = attachment.objectBucket === 'local-fs'
+      ? await this.legacyLocal.get(attachment.objectKey)
+      : await this.storage.get(attachment.objectKey)
+    if (!buffer) throw new NotFoundException({ code: 'ATTACHMENT_FILE_MISSING', message: '对象存储中的附件文件不存在，请联系管理员核查' })
     return {
       buffer,
       mimeType: attachment.mimeType,

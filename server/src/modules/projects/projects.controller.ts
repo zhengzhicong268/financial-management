@@ -25,19 +25,19 @@ export class ProjectsController {
   list(@CurrentAuth() auth: AuthContext) { return this.projects.list(auth) }
 
   @Post()
-  @Roles('finance', 'boss', 'admin')
+  @Roles('finance', 'boss')
   create(@CurrentAuth() auth: AuthContext, @Body() body: unknown, @Req() req: FastifyRequest) {
     return this.projects.create(auth, parseWithSchema(createSchema, body), req.requestId)
   }
 
   @Patch(':id')
-  @Roles('finance', 'boss', 'admin')
+  @Roles('finance', 'boss')
   update(@CurrentAuth() auth: AuthContext, @Param('id') id: string, @Body() body: unknown, @Req() req: FastifyRequest) {
     return this.projects.update(auth, id, parseWithSchema(updateSchema, body), req.requestId)
   }
 
   @Delete(':id')
-  @Roles('finance', 'boss', 'admin')
+  @Roles('finance', 'boss')
   remove(@CurrentAuth() auth: AuthContext, @Param('id') id: string, @Req() req: FastifyRequest) {
     return this.projects.remove(auth, id, req.requestId)
   }

@@ -85,10 +85,11 @@ export class PayrollService {
 
   async listProfiles(auth: AuthContext) {
     const [memberships, profiles] = await Promise.all([
-      this.prisma.membership.findMany({ where: { companyId: auth.companyId, status: 'ACTIVE' }, include: { user: { select: { id: true, displayName: true } } }, orderBy: { joinedAt: 'asc' } }),
+      this.prisma.membership.findMany({ where: { companyId: auth.companyId, status: 'ACTIVE', role: { not: 'ADMIN' } }, include: { user: { select: { id: true, displayName: true } } }, orderBy: { joinedAt: 'asc' } }),
       this.prisma.employeeSalaryProfile.findMany({ where: { companyId: auth.companyId } }),
     ])
-    const byUser = new Map(profiles.map((p) => [p.userId, p]))
+    const memberIds = new Set(memberships.map((m) => m.user.id))
+    const byUser = new Map(profiles.filter((p) => memberIds.has(p.userId)).map((p) => [p.userId, p]))
     return memberships.map((m) => {
       const p = byUser.get(m.user.id)
       return { userId: m.user.id, name: m.user.displayName, role: m.role.toLowerCase(), profile: p ? this.profileToJson(p) : null }
@@ -96,6 +97,7 @@ export class PayrollService {
   }
 
   async myProfile(auth: AuthContext) {
+    if (auth.role === 'admin') return { profile: null }
     const p = await this.prisma.employeeSalaryProfile.findUnique({ where: { companyId_userId: { companyId: auth.companyId, userId: auth.userId } } })
     return { profile: p ? this.profileToJson(p) : null }
   }
@@ -103,6 +105,7 @@ export class PayrollService {
   async upsertProfile(auth: AuthContext, targetUserId: string, input: ProfileInput, requestId?: string) {
     const membership = await this.prisma.membership.findFirst({ where: { companyId: auth.companyId, userId: targetUserId, status: 'ACTIVE' } })
     if (!membership) throw new NotFoundException({ code: 'MEMBER_NOT_FOUND', message: '该成员不在当前公司在职名单中' })
+    if (membership.role === 'ADMIN') throw new BadRequestException({ code: 'ADMIN_NOT_IN_PAYROLL', message: 'admin 为系统维护与开发测试账号，不纳入员工薪资档案与薪酬核算' })
     const base = input.baseSalary
     const socialBase = input.socialBase ?? base
     const housingBase = input.housingBase ?? base
@@ -137,15 +140,22 @@ export class PayrollService {
     }
   }
 
+  private async nonAdminUserIds(companyId: string) {
+    const admins = await this.prisma.membership.findMany({ where: { companyId, role: 'ADMIN' }, select: { userId: true } })
+    return admins.map((a) => a.userId)
+  }
+
   async listRecords(auth: AuthContext, period?: string) {
+    const adminIds = await this.nonAdminUserIds(auth.companyId)
     const rows = await this.prisma.payrollRecord.findMany({
-      where: { companyId: auth.companyId, status: { not: 'CANCELLED' }, ...(period ? { period } : {}) },
+      where: { companyId: auth.companyId, status: { not: 'CANCELLED' }, ...(adminIds.length ? { userId: { notIn: adminIds } } : {}), ...(period ? { period } : {}) },
       orderBy: [{ period: 'desc' }, { createdAt: 'asc' }],
     })
     return rows.map((r) => this.recordToJson(r))
   }
 
   async myRecords(auth: AuthContext, year?: string) {
+    if (auth.role === 'admin') return []
     const rows = await this.prisma.payrollRecord.findMany({
       where: { companyId: auth.companyId, userId: auth.userId, status: { not: 'CANCELLED' }, ...(year ? { period: { startsWith: `${year}-` } } : {}) },
       orderBy: { period: 'desc' },
@@ -156,10 +166,13 @@ export class PayrollService {
 
   async calculateMonth(auth: AuthContext, input: CalculateMonthInput, requestId?: string) {
     const year = input.period.slice(0, 4)
-    const [rates, profiles] = await Promise.all([
+    const adminRows = await this.prisma.membership.findMany({ where: { companyId: auth.companyId, role: 'ADMIN' }, select: { userId: true } })
+    const adminIds = new Set(adminRows.map((m) => m.userId))
+    const [rates, allProfiles] = await Promise.all([
       this.loadRates(auth.companyId),
       this.prisma.employeeSalaryProfile.findMany({ where: { companyId: auth.companyId } }),
     ])
+    const profiles = allProfiles.filter((p) => !adminIds.has(p.userId))
     const targetProfiles = input.userIds?.length ? profiles.filter((p) => input.userIds!.includes(p.userId)) : profiles.filter((p) => p.baseSalaryCents > 0n)
     const userIds = targetProfiles.map((p) => p.userId)
     const memberships = await this.prisma.membership.findMany({
@@ -268,8 +281,9 @@ export class PayrollService {
   }
 
   async exportWorkbook(auth: AuthContext, period: string) {
+    const adminIds = await this.nonAdminUserIds(auth.companyId)
     const rows = await this.prisma.payrollRecord.findMany({
-      where: { companyId: auth.companyId, period, status: { in: ['DRAFT', 'PAID'] } },
+      where: { companyId: auth.companyId, period, status: { in: ['DRAFT', 'PAID'] }, ...(adminIds.length ? { userId: { notIn: adminIds } } : {}) },
       orderBy: { employeeNameSnapshot: 'asc' },
     })
     const wb = new ExcelJS.Workbook()

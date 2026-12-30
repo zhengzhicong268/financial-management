@@ -38,15 +38,15 @@ export function StatusPill({ status }: { status: InvoiceStatus | ReimbursementSt
   return <span className={cn('inline-flex rounded-full px-2.5 py-1 text-xs font-medium ring-1 ring-inset', styles[status])}>{status}</span>
 }
 
-export function EmptyState({ title, description, action, onAction }: { title: string; description: string; action: string; onAction: () => void }) {
+export function EmptyState({ title, description, action, onAction }: { title: string; description: string; action?: string; onAction: () => void }) {
   return (
     <div className="flex min-h-64 flex-col items-center justify-center px-6 py-12 text-center">
       <FileSearch className="size-9 text-primary/45" strokeWidth={1.5} />
       <h3 className="mt-4 text-base font-semibold text-ink">{title}</h3>
       <p className="mt-2 max-w-md text-sm leading-6 text-muted-foreground">{description}</p>
-      <button type="button" onClick={onAction} className="mt-5 inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-3 text-sm font-medium text-primary transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      {action && <button type="button" onClick={onAction} className="mt-5 inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-3 text-sm font-medium text-primary transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
         {action}<ArrowUpRight className="size-4" />
-      </button>
+      </button>}
     </div>
   )
 }
