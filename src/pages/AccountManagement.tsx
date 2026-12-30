@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react'
-import { KeyRound, Pencil, Plus, ShieldCheck, UserCheck, UserCog, UsersRound } from 'lucide-react'
+import { Pencil, Plus, ShieldCheck, UserCheck, UserCog, UsersRound } from 'lucide-react'
+import { PasswordInput } from '@/components/PasswordInput'
+import AccountRequestsPanel from '@/components/AccountRequestsPanel'
 import { toast } from 'sonner'
 import { Field, PageHeader } from '@/components/shared'
 import { Button } from '@/components/ui/button'
@@ -43,7 +45,7 @@ function CreateAccountDialog({ roles, onClose, onCreate }: { roles: UserRole[]; 
               {roles.map((role) => <option key={role} value={role}>{roleLabels[role]}</option>)}
             </select>
           </Field>
-          <Field label="初始密码" hint="至少 12 位（后端安全策略），成员可在右上角菜单自行改密，也可由有权限的管理者重置。"><Input required type="password" minLength={12} autoComplete="new-password" value={form.password} onChange={(event) => setForm((current) => ({ ...current, password: event.target.value }))} className="h-11" /></Field>
+          <Field label="初始密码" hint="最少 6 位，需同时包含大写和小写字母。成员后续可在右上角菜单自行改密，也可由有权限的管理者重置。"><PasswordInput required minLength={6} maxLength={128} autoComplete="new-password" value={form.password} onChange={(event) => setForm((current) => ({ ...current, password: event.target.value }))} placeholder="至少 6 位，含大小写字母" className="font-mono" /></Field>
           {error && <p role="alert" className="rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-800">{error}</p>}
           <DialogFooter><Button type="button" variant="outline" onClick={onClose} className="h-11">取消</Button><Button type="submit" disabled={submitting} className="h-11"><Plus />{submitting ? '创建中…' : '创建账号'}</Button></DialogFooter>
         </form>
@@ -78,7 +80,7 @@ function EditAccountDialog({ account, roles, onClose, onUpdate }: { account: Pub
             <Field label="账号角色"><select aria-label="编辑账号角色" value={form.role} onChange={(event) => setForm((current) => ({ ...current, role: event.target.value as UserRole }))} className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">{availableRoles.map((role) => <option key={role} value={role} disabled={!roles.includes(role) && role !== account.role}>{roleLabels[role]}</option>)}</select></Field>
             <Field label="账号状态"><select aria-label="账号状态" value={form.active ? 'active' : 'inactive'} onChange={(event) => setForm((current) => ({ ...current, active: event.target.value === 'active' }))} className="h-11 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"><option value="active">启用</option><option value="inactive">停用</option></select></Field>
           </div>
-          <Field label="重置密码（选填）" hint="留空表示保留原密码；修改后立即生效。"><div className="relative"><KeyRound className="absolute left-3 top-3.5 size-4 text-muted-foreground" /><Input type="password" minLength={form.password ? 12 : undefined} autoComplete="new-password" value={form.password} onChange={(event) => setForm((current) => ({ ...current, password: event.target.value }))} placeholder="输入新密码（至少 12 位）" className="h-11 pl-10" /></div></Field>
+          <Field label="重置密码（选填）" hint="留空表示保留原密码；修改后立即生效。新密码最少 6 位且含大小写字母。"><PasswordInput minLength={form.password ? 6 : undefined} maxLength={128} autoComplete="new-password" value={form.password} onChange={(event) => setForm((current) => ({ ...current, password: event.target.value }))} placeholder="输入新密码（至少 6 位，含大小写）" className="font-mono" /></Field>
           {error && <p role="alert" className="rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-800">{error}</p>}
           <DialogFooter><Button type="button" variant="outline" onClick={onClose} className="h-11">取消</Button><Button type="submit" disabled={submitting} className="h-11">{submitting ? '保存中…' : '保存修改'}</Button></DialogFooter>
         </form>
@@ -88,7 +90,7 @@ function EditAccountDialog({ account, roles, onClose, onUpdate }: { account: Pub
 }
 
 export default function AccountManagement() {
-  const { user, accounts, createAccount, updateAccount, manageableRoles, roleLabel } = useAuth()
+  const { user, accounts, createAccount, updateAccount, manageableRoles, roleLabel, refreshAccounts } = useAuth()
   const [createOpen, setCreateOpen] = useState(false)
   const [editing, setEditing] = useState<PublicAccount | null>(null)
   const visibleAccounts = useMemo(() => accounts.filter((account) => user ? canViewAccountInManagement(user, account) : false).sort((a, b) => a.createdAt.localeCompare(b.createdAt)), [accounts, user])
@@ -101,13 +103,15 @@ export default function AccountManagement() {
       <Button type="button" onClick={() => setCreateOpen(true)} className="h-11" disabled={!manageableRoles.length}><Plus />新增账号</Button>
     </PageHeader>
 
-    <div className="mb-6 flex gap-3 rounded-xl border border-[#dfd7c8] bg-[#faf7f1] px-4 py-3 text-sm leading-6 text-[#665845]"><ShieldCheck className="mt-1 size-4 shrink-0 text-[#9a7546]" /><p><strong className="font-medium text-[#514534]">数据库账号体系：</strong>账号保存在 PostgreSQL 中，密码以 Argon2id 哈希存储（最少 12 位），创建、改角色、停用和重置密码均由后端校验权限并写入审计日志；修改角色或停用会立即注销对方已登录会话。</p></div>
+    <div className="mb-6 flex gap-3 rounded-xl border border-[#dfd7c8] bg-[#faf7f1] px-4 py-3 text-sm leading-6 text-[#665845]"><ShieldCheck className="mt-1 size-4 shrink-0 text-[#9a7546]" /><p><strong className="font-medium text-[#514534]">数据库账号体系：</strong>账号保存在 PostgreSQL 中，密码以 Argon2id 哈希存储（最少 6 位且含大小写字母），创建、改角色、停用和重置密码均由后端校验权限并写入审计日志；修改角色或停用会立即注销对方已登录会话。</p></div>
 
     <section className="mb-6 grid overflow-hidden rounded-2xl border border-border bg-[#fcfdfc] sm:grid-cols-3">
       <div className="border-b border-border p-5 sm:border-b-0 sm:border-r"><div className="flex items-center gap-2 text-xs text-muted-foreground"><UsersRound className="size-4 text-primary" />我可见的账号</div><div className="mt-2 font-mono text-2xl font-semibold text-ink">{visibleAccounts.length}</div></div>
       <div className="border-b border-border p-5 sm:border-b-0 sm:border-r"><div className="flex items-center gap-2 text-xs text-muted-foreground"><UserCog className="size-4 text-primary" />我可直接管理的账号</div><div className="mt-2 font-mono text-2xl font-semibold text-ink">{manageableCount}</div></div>
       <div className="p-5"><div className="flex items-center gap-2 text-xs text-muted-foreground"><UserCheck className="size-4 text-primary" />可创建的角色</div><div className="mt-2 text-base font-semibold text-ink">{manageableRoles.map((role) => roleLabels[role]).join('、')}</div></div>
     </section>
+
+    {(user.role === 'hr' || user.role === 'admin') && <AccountRequestsPanel manageableRoles={manageableRoles} onAccountsChanged={refreshAccounts} />}
 
     <section className="hidden overflow-hidden rounded-2xl border border-border bg-[#fcfdfc] md:block">
       <div className="overflow-x-auto">

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
-import { ArrowRight, CheckCircle2, Eye, EyeOff, FileCheck2, LockKeyhole, ShieldCheck, UserRound } from 'lucide-react'
+import { ArrowRight, CheckCircle2, Eye, EyeOff, FileCheck2, LockKeyhole, ShieldCheck, UserPlus, UserRound } from 'lucide-react'
+import RegisterRequestDialog from '@/components/RegisterRequestDialog'
 import { BrandMark, Field } from '@/components/shared'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -12,6 +13,7 @@ export default function Login() {
   const [username, setUsername] = useState('finance')
   const [password, setPassword] = useState('Mingxi123456')
   const [showPassword, setShowPassword] = useState(false)
+  const [registerOpen, setRegisterOpen] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
 
@@ -65,11 +67,17 @@ export default function Login() {
             <Button type="submit" disabled={submitting} className="h-12 w-full">{submitting ? '正在登录…' : '登录工作空间'}<ArrowRight /></Button>
           </form>
 
+          <div className="mt-3 flex items-center justify-between rounded-xl border border-dashed border-[#b8c9be] bg-white/70 px-4 py-2.5">
+            <span className="text-xs text-muted-foreground">还没有公司账号？</span>
+            <button type="button" onClick={() => setRegisterOpen(true)} className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-sm font-medium text-primary hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><UserPlus className="size-4" />申请开通账号（人事审核）</button>
+          </div>
+
           <div className="my-7 flex items-center gap-3"><span className="h-px flex-1 bg-border" /><span className="text-xs text-muted-foreground">选择本地数据库测试身份，自动填入账号密码</span><span className="h-px flex-1 bg-border" /></div>
           <div className="space-y-2">
             {localDevAccounts.map((account) => <button type="button" key={account.id} onClick={() => chooseAccount(account.username, account.password)} className={`flex min-h-[68px] w-full cursor-pointer items-center gap-3 rounded-xl border px-4 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${username === account.username ? 'border-[#9fc4ac] bg-[#edf4ef]' : 'border-border bg-[#fcfdfc] hover:bg-accent'}`}><span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#dfece4] font-display text-sm font-semibold text-primary">{account.name.slice(0, 1)}</span><span className="min-w-0 flex-1"><span className="block text-sm font-medium text-ink">{account.name}<span className="ml-2 text-xs font-normal text-primary">{roleLabels[account.role]}</span></span><span className="mt-1 block text-xs text-muted-foreground">{account.description}</span></span><span className="shrink-0 font-mono text-xs text-muted-foreground">{account.username}</span></button>)}
           </div>
-          <p className="mt-5 flex gap-2 text-xs leading-5 text-muted-foreground"><ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" />本地数据库测试密码统一为 Mingxi123456（至少 12 位）。账号保存在 PostgreSQL 并使用 Argon2id 哈希加密，登录后由服务端强制校验权限与数据范围。</p>
+          <p className="mt-5 flex gap-2 text-xs leading-5 text-muted-foreground"><ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" />本地数据库测试密码统一为 Mingxi123456。密码规则为最少 6 位且含大小写字母，以 Argon2id 哈希加密存储，登录后由服务端强制校验权限与数据范围。</p>
+          {registerOpen && <RegisterRequestDialog open={registerOpen} onOpenChange={setRegisterOpen} onSubmitted={(submitted) => { setUsername(submitted); setPassword(''); setError('') }} />}
         </div>
       </section>
     </main>

@@ -1,6 +1,6 @@
 /**
  * 本地开发环境种子脚本（幂等）：
- * - 确保「明晰科技有限公司」与 5 个角色测试账号存在（密码默认 Mingxi123456，至少 12 位）
+ * - 确保「小叮/现有公司」与 5 个角色测试账号存在（密码默认 Mingxi123456，至少 6 位且含大小写字母）
  * - 仅在该公司当前没有任何费用时写入少量演示票据/报销（覆盖待报销、未报销、待打款、已报销），不会重复添加
  * 运行：npm run seed:dev
  */
@@ -10,8 +10,8 @@ import { randomUUID } from 'node:crypto'
 
 const prisma = new PrismaClient()
 const password = process.env.SEED_DEFAULT_PASSWORD || 'Mingxi123456'
-if (password.length < 12) {
-  console.error('SEED_DEFAULT_PASSWORD 至少需要 12 位')
+if (password.length < 6 || password.length > 128 || !/[a-z]/.test(password) || !/[A-Z]/.test(password)) {
+  console.error('SEED_DEFAULT_PASSWORD 至少需要 6 位且同时包含大小写字母')
   process.exit(1)
 }
 

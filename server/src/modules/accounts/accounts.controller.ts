@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { CurrentAuth } from '../../common/current-auth.decorator'
 import { Roles } from '../../common/auth.decorators'
 import { parseWithSchema } from '../../common/http'
+import { passwordPolicySchema } from '../../common/password-policy'
 import type { AuthContext } from '../../common/auth.types'
 import { AccountsService } from './accounts.service'
 
@@ -11,7 +12,7 @@ const roleSchema = z.enum(['employee', 'finance', 'boss', 'hr', 'admin'])
 const createSchema = z.object({
   username: z.string().trim().regex(/^[a-zA-Z][a-zA-Z0-9._-]{2,31}$/),
   name: z.string().trim().min(1).max(60),
-  password: z.string().min(12).max(128),
+  password: passwordPolicySchema,
   role: roleSchema,
 })
 const updateSchema = z.object({
@@ -19,7 +20,7 @@ const updateSchema = z.object({
   role: roleSchema.optional(),
   active: z.boolean().optional(),
 }).refine((value) => value.name !== undefined || value.role !== undefined || value.active !== undefined, { message: '至少提供一个修改字段' })
-const passwordSchema = z.object({ newPassword: z.string().min(12).max(128) })
+const passwordSchema = z.object({ newPassword: passwordPolicySchema })
 
 @Controller('accounts')
 @Roles('hr', 'boss', 'admin')

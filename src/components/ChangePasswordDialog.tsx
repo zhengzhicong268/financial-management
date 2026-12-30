@@ -1,23 +1,23 @@
 import { useState } from 'react'
-import { Eye, EyeOff, KeyRound } from 'lucide-react'
+import { KeyRound } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
+import { PasswordInput } from '@/components/PasswordInput'
 import { Field } from '@/components/shared'
 import { apiRequest } from '@/lib/api'
+import { passwordPolicyError } from '@/lib/password'
 
 interface Props {
   open: boolean
   onOpenChange: (open: boolean) => void
 }
 
-/** 全员可用的自助修改密码弹窗：校验当前密码，至少 12 位新密码；成功后保留当前设备会话、注销其他设备会话。 */
+/** 全员可用的自助修改密码弹窗：校验当前密码，新密码最少 6 位且含大小写字母；成功后保留当前设备会话、注销其他设备会话。 */
 export default function ChangePasswordDialog({ open, onOpenChange }: Props) {
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
-  const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
@@ -25,7 +25,6 @@ export default function ChangePasswordDialog({ open, onOpenChange }: Props) {
     setCurrentPassword('')
     setNewPassword('')
     setConfirmPassword('')
-    setShowPassword(false)
     setError('')
   }
 
@@ -33,7 +32,8 @@ export default function ChangePasswordDialog({ open, onOpenChange }: Props) {
     event.preventDefault()
     setError('')
     if (!currentPassword) return setError('请输入当前密码')
-    if (newPassword.length < 12 || newPassword.length > 128) return setError('新密码长度必须为 12 到 128 位')
+    const policyError = passwordPolicyError(newPassword)
+    if (policyError) return setError(policyError.replace('密码', '新密码'))
     if (newPassword === currentPassword) return setError('新密码不能与当前密码相同')
     if (newPassword !== confirmPassword) return setError('两次输入的新密码不一致')
 
@@ -50,8 +50,6 @@ export default function ChangePasswordDialog({ open, onOpenChange }: Props) {
     }
   }
 
-  const inputType = showPassword ? 'text' : 'password'
-
   return (
     <Dialog open={open} onOpenChange={(value) => { if (!submitting) onOpenChange(value) }}>
       <DialogContent className="sm:max-w-md">
@@ -61,18 +59,14 @@ export default function ChangePasswordDialog({ open, onOpenChange }: Props) {
         </DialogHeader>
         <form onSubmit={submit} className="space-y-4" autoComplete="off">
           <Field label="当前密码">
-            <Input required type={inputType} autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} className="h-11" placeholder="输入正在使用的密码" />
+            <PasswordInput required autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} placeholder="输入正在使用的密码" />
           </Field>
-          <Field label="新密码" hint="长度 12–128 位，建议混合字母、数字与符号。">
-            <Input required type={inputType} minLength={12} maxLength={128} autoComplete="new-password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} className="h-11 font-mono" placeholder="至少 12 位" />
+          <Field label="新密码" hint="最少 6 位，且必须同时包含大写字母和小写字母。">
+            <PasswordInput required minLength={6} maxLength={128} autoComplete="new-password" value={newPassword} onChange={(event) => setNewPassword(event.target.value)} className="font-mono" placeholder="至少 6 位，含大小写" />
           </Field>
           <Field label="确认新密码">
-            <Input required type={inputType} minLength={12} maxLength={128} autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} className="h-11 font-mono" placeholder="再次输入新密码" />
+            <PasswordInput required minLength={6} maxLength={128} autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} className="font-mono" placeholder="再次输入新密码" />
           </Field>
-          <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-muted-foreground">
-            <input type="checkbox" checked={showPassword} onChange={(event) => setShowPassword(event.target.checked)} className="size-4 accent-[#176344]" />
-            {showPassword ? <Eye className="size-4" /> : <EyeOff className="size-4" />}显示密码以便核对输入
-          </label>
           {error && <div role="alert" className="rounded-lg bg-rose-50 px-4 py-3 text-sm leading-6 text-rose-800">{error}</div>}
           <DialogFooter>
             <Button type="button" variant="outline" disabled={submitting} onClick={() => onOpenChange(false)} className="h-11">取消</Button>

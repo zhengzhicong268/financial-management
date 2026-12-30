@@ -73,6 +73,7 @@ model Company {
   updatedAt           DateTime @updatedAt
 
   memberships         Membership[]
+  accountRequests     AccountRequest[]
   invoices            Invoice[]
   expenses            Expense[]
   reimbursements      Reimbursement[]
@@ -387,4 +388,32 @@ model DataRepairCase {
 
   @@index([companyId, status, createdAt])
   @@map("data_repair_cases")
+}
+
+enum AccountRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model AccountRequest {
+  id                 String                @id @default(uuid()) @db.Uuid
+  companyId          String                @db.Uuid
+  usernameNormalized String
+  displayName        String
+  passwordHash       String
+  note               String                @default("")
+  status             AccountRequestStatus  @default(PENDING)
+  reviewedById       String?               @db.Uuid
+  reviewedAt         DateTime?
+  rejectReason       String                @default("")
+  approvedRole       RoleCode?
+  membershipId       String?               @db.Uuid
+  createdAt          DateTime              @default(now())
+  updatedAt          DateTime              @updatedAt
+
+  company            Company               @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@index([companyId, status, createdAt])
+  @@map("account_requests")
 }

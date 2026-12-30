@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { CurrentAuth } from '../../common/current-auth.decorator'
 import { Public, Roles } from '../../common/auth.decorators'
 import { parseWithSchema } from '../../common/http'
+import { passwordPolicySchema } from '../../common/password-policy'
 import type { AuthContext } from '../../common/auth.types'
 import { AuthService } from './auth.service'
 
@@ -19,12 +20,12 @@ const bootstrapSchema = z.object({
   taxId: z.string().trim().max(20).optional(),
   username: z.string().trim().regex(/^[a-zA-Z][a-zA-Z0-9._-]{2,31}$/),
   name: z.string().trim().min(1).max(60),
-  password: z.string().min(12).max(128),
+  password: passwordPolicySchema,
 })
 
 const changePasswordSchema = z.object({
   currentPassword: z.string().min(1).max(128),
-  newPassword: z.string().min(12).max(128),
+  newPassword: passwordPolicySchema,
 })
 
 @Controller('auth')

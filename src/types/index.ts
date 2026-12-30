@@ -133,3 +133,16 @@ export interface InvoiceDraft {
   rawText: string
   source: Invoice['source']
 }
+
+export interface AccountRequestItem {
+  id: string
+  username: string
+  name: string
+  note: string
+  status: 'PENDING' | 'APPROVED' | 'REJECTED'
+  rejectReason: string
+  approvedRole?: string
+  reviewerName?: string
+  createdAt: string
+  reviewedAt?: string
+}

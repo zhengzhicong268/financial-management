@@ -333,9 +333,9 @@ try {
   await pwdUser.page.getByRole('menuitem', { name: '修改密码' }).click()
   const pwdDialog = pwdUser.page.getByRole('dialog')
   await pwdDialog.getByRole('heading', { name: '修改登录密码' }).waitFor()
-  const newSecret = `Mx${Math.floor(1000000000 + Math.random() * 8999999999)}abc`
+  const newSecret = `Mx${Math.floor(1000000000 + Math.random() * 8999999999)}ab`
   await pwdDialog.getByLabel('当前密码').fill('WrongCurrentPass999')
-  await pwdDialog.getByPlaceholder('至少 12 位').fill(newSecret)
+  await pwdDialog.getByPlaceholder('至少 6 位，含大小写').fill(newSecret)
   await pwdDialog.getByPlaceholder('再次输入新密码').fill(newSecret)
   await pwdDialog.getByRole('button', { name: '确认修改密码' }).click()
   await pwdDialog.locator('[role="alert"]', { hasText: '当前密码不正确' }).waitFor({ timeout: 10000 })
@@ -367,7 +367,75 @@ try {
   await freshPage.getByRole('heading', { level: 1, name: /财务总览/ }).waitFor({ timeout: 15000 })
   pass('改密后旧密码登录被拒绝（401），新密码可正常登录系统')
 
-  const allErrors = [...fin.errors, ...emp.errors, ...boss.errors, ...adm.errors, ...pwdUser.errors]
+  // 15. 密码显示/隐藏眼睛开关 & 登录页申请账号 → 人事审核开通 → 6 位密码登录闭环
+  // 复用另一个固定账号打开右上角改密弹窗验证眼睛开关（不实际提交修改）
+  await fin.page.getByRole('button', { name: /打开账号菜单/ }).click()
+  await fin.page.getByRole('menuitem', { name: '修改密码' }).click()
+  const eyeDialog = fin.page.getByRole('dialog')
+  await eyeDialog.getByRole('heading', { name: '修改登录密码' }).waitFor()
+  const pwdInputFirst = eyeDialog.locator('input').nth(1)
+  assert(await pwdInputFirst.getAttribute('type') === 'password', '密码框初始类型应为 password')
+  await eyeDialog.getByRole('button', { name: '显示密码' }).nth(1).click()
+  assert(await pwdInputFirst.getAttribute('type') === 'text', '点击显示密码后输入框未切换为明文')
+  await eyeDialog.getByRole('button', { name: '隐藏密码' }).first().click()
+  assert(await pwdInputFirst.getAttribute('type') === 'password', '点击隐藏密码后输入框未切回密文')
+  await eyeDialog.getByRole('button', { name: '取消' }).click()
+  await eyeDialog.waitFor({ state: 'hidden' })
+  pass('密码输入框支持眼睛图标显示/隐藏切换（改密弹窗）')
+
+  const regUsername = `uireg${Math.floor(100000 + Math.random() * 899999)}`
+  const regRealName = '申请开通测试员'
+  const guestContext = await browser.newContext()
+  const guestPage = await guestContext.newPage()
+  await guestPage.goto(`${baseURL}/login`, { waitUntil: 'networkidle' })
+  await guestPage.getByRole('button', { name: '申请开通账号（人事审核）' }).click()
+  const regDialog = guestPage.getByRole('dialog')
+  await regDialog.getByRole('heading', { name: '申请开通账号' }).waitFor()
+  await regDialog.getByPlaceholder('例如 zhangsan').fill(regUsername)
+  await regDialog.getByPlaceholder('人事核对用').fill(regRealName)
+  await regDialog.getByPlaceholder('至少 6 位，含大小写').fill('Ab1234')
+  await regDialog.getByPlaceholder('再次输入登录密码').fill('Ab1234')
+  await regDialog.getByPlaceholder('例如：研发部新入职员工').fill('E2E自助申请测试')
+  // 申请弹窗内密码显示开关验证
+  await regDialog.getByRole('button', { name: '显示密码' }).first().click()
+  assert(await regDialog.getByPlaceholder('至少 6 位，含大小写').getAttribute('type') === 'text', '申请弹窗密码未显示为明文')
+  await regDialog.getByRole('button', { name: '隐藏密码' }).first().click()
+  await regDialog.getByRole('button', { name: '提交开通申请' }).click()
+  await regDialog.getByText('申请已提交，请等待人事处理').waitFor({ timeout: 10000 })
+  pass('访客在登录页提交开通申请成功，申请弹窗密码眼睛开关正常，6 位含大小写密码通过校验')
+  await regDialog.getByRole('button', { name: '返回登录' }).click()
+  await regDialog.waitFor({ state: 'hidden' })
+  assert(await guestPage.getByLabel('登录账号').inputValue() === regUsername, '申请返回登录后未自动填入申请的登录账号')
+
+  const hr = await newPageWithWatch('hr')
+  await login(hr.page, 'hruser', '顾清岚')
+  await hr.page.getByRole('link', { name: '账号管理' }).click()
+  await hr.page.getByRole('heading', { level: 1, name: '账号管理' }).waitFor()
+  const reqSection = hr.page.locator('section[aria-label="注册申请审核"]')
+  await reqSection.waitFor()
+  const reqCard = reqSection.locator('div.bg-white.p-4', { hasText: regUsername }).first()
+  await reqCard.waitFor({ timeout: 10000 })
+  await reqCard.getByRole('button', { name: '批准开通' }).click()
+  await hr.page.getByText(`已批准开通账号 @${regUsername}`).waitFor({ timeout: 15000 })
+  await hr.page.locator('tr', { hasText: regUsername }).waitFor({ timeout: 10000 })
+  pass('人事（HR）在账号管理页看到注册申请并批准开通，账号立即进入账号列表')
+
+  await boss.page.getByRole('link', { name: '账号管理' }).click()
+  await boss.page.getByRole('heading', { level: 1, name: '账号管理' }).waitFor()
+  assert(await boss.page.locator('section[aria-label="注册申请审核"]').count() === 0, 'BOSS 界面不应显示人事专属注册审核面板')
+  pass('注册申请处理权限隔离：BOSS 界面无注册申请处理面板')
+
+  const approvedLoginCtx = await browser.newContext()
+  const approvedPage = await approvedLoginCtx.newPage()
+  await approvedPage.goto(`${baseURL}/login`, { waitUntil: 'networkidle' })
+  await approvedPage.getByLabel('登录账号').fill(regUsername)
+  await approvedPage.getByLabel('登录密码').fill('Ab1234')
+  await approvedPage.getByRole('button', { name: /登录工作空间/ }).click()
+  await approvedPage.getByRole('heading', { level: 1, name: /财务总览/ }).waitFor({ timeout: 15000 })
+  await approvedPage.locator('header').getByText(regRealName, { exact: true }).waitFor()
+  pass('人事批准开通后，申请人使用 6 位大小写密码 Ab1234 成功登录并显示真实姓名')
+
+  const allErrors = [...fin.errors, ...emp.errors, ...boss.errors, ...adm.errors, ...pwdUser.errors, ...hr.errors]
   assert(allErrors.length === 0, `浏览器运行期异常：${allErrors.join(' | ')}`)
   console.log(`BACKEND_UI_E2E_PASS checks=${checks.length}`)
 } catch (error) {

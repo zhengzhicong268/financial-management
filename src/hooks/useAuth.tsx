@@ -1,6 +1,7 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { apiRequest, ApiError, onUnauthorized, setCsrfToken } from '@/lib/api'
+import { passwordPolicyError } from '@/lib/password'
 import type { AuthUser, PublicAccount, UserRole } from '@/types'
 
 interface LocalDevAccount {
@@ -190,7 +191,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const username = input.username.trim().toLowerCase()
     if (!/^[a-zA-Z][a-zA-Z0-9._-]{2,31}$/.test(username)) return { success: false, message: '账号需以字母开头，使用 3～32 位字母、数字、点、下划线或短横线。' }
     if (!input.name.trim()) return { success: false, message: '请填写用户真实姓名。' }
-    if (input.password.length < 12) return { success: false, message: '服务端要求初始密码至少 12 位。' }
+    const passwordError = passwordPolicyError(input.password)
+    if (passwordError) return { success: false, message: passwordError }
     try {
       await apiRequest('/accounts', { method: 'POST', body: { ...input, username, name: input.name.trim() } })
       await fetchAccountsFor(user)
@@ -212,7 +214,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         await apiRequest(`/accounts/${target.membershipId}`, { method: 'PATCH', body: payload })
       }
       if (updates.password) {
-        if (updates.password.length < 12) return { success: false, message: '服务端要求新密码至少 12 位。' }
+        const passwordError = passwordPolicyError(updates.password)
+        if (passwordError) return { success: false, message: passwordError }
         await apiRequest(`/accounts/${target.membershipId}/password-reset`, { method: 'POST', body: { newPassword: updates.password } })
       }
       await fetchAccountsFor(user)
