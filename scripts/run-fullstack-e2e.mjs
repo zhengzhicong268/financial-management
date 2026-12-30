@@ -67,7 +67,7 @@ try {
   runNode(['node_modules/prisma/build/index.js', 'migrate', 'deploy'], { cwd: serverDir, env: serverEnv })
 
   apiChild = startChild(['dist/main.js'], serverDir, {
-    DATABASE_URL: databaseUrl, PORT: '3001', HOST: '127.0.0.1', BOOTSTRAP_ADMIN_TOKEN: bootstrapToken, ATTACHMENT_STORAGE_DIR: attachmentStorageDir,
+    DATABASE_URL: databaseUrl, PORT: '3001', HOST: '127.0.0.1', BOOTSTRAP_ADMIN_TOKEN: bootstrapToken, ATTACHMENT_STORAGE_DIR: attachmentStorageDir, POSTGRES_CONTAINER: pgContainer,
     BACKUP_OUTPUT_DIR: path.join(root, 'verification', `tmp-backup-out-${suffix}`), AUTO_BACKUP_CONFIG_PATH: path.join(root, 'verification', `tmp-auto-backup-${suffix}.json`),
   })
   await waitHttp('http://127.0.0.1:3001/api/v1/health/ready')

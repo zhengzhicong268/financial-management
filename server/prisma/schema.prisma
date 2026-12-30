@@ -87,6 +87,7 @@ model Company {
   approvalRule        ApprovalRule?
   departments         Department[]
   departmentBudgets   DepartmentBudget[]
+  budgetOverrunRequests BudgetOverrunRequest[]
 
   @@map("companies")
 }
@@ -121,6 +122,7 @@ model Department {
   company           Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
   memberships       Membership[]
   departmentBudgets DepartmentBudget[]
+  budgetOverruns    BudgetOverrunRequest[]
   expenses          Expense[]
 
   @@unique([companyId, name])
@@ -135,6 +137,8 @@ model DepartmentBudget {
   year         Int
   month        Int        @default(0)
   budgetCents  BigInt     @default(0)
+  warnPct      Int        @default(80)
+  hardBlock    Boolean    @default(false)
   updatedById  String?    @db.Uuid
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
@@ -145,6 +149,40 @@ model DepartmentBudget {
   @@unique([companyId, departmentId, year, month])
   @@index([companyId, departmentId, year])
   @@map("department_budgets")
+}
+
+model BudgetOverrunRequest {
+  id                         String      @id @default(uuid()) @db.Uuid
+  code                       String
+  companyId                  String      @db.Uuid
+  departmentId               String      @db.Uuid
+  year                       Int
+  month                      Int         @default(0)
+  currentBudgetCents         BigInt      @default(0)
+  proposedBudgetCents        BigInt
+  appliedPreviousBudgetCents BigInt?
+  appliedBudgetCents         BigInt?
+  reason                     String
+  status                     String      @default("PENDING_MANAGER")
+  applicantUserId            String      @db.Uuid
+  applicantName              String
+  managerReviewedById        String?     @db.Uuid
+  managerReviewedAt          DateTime?
+  managerReviewNote          String      @default("")
+  financeReviewedById        String?     @db.Uuid
+  financeReviewedAt          DateTime?
+  financeReviewNote          String      @default("")
+  appliedAt                  DateTime?
+  createdAt                  DateTime    @default(now())
+  updatedAt                  DateTime    @updatedAt
+
+  company      Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  department   Department @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, code])
+  @@index([companyId, status, createdAt])
+  @@index([departmentId, year, month])
+  @@map("budget_overrun_requests")
 }
 
 model Membership {
@@ -655,6 +693,8 @@ model Notification {
   title           String
   body            String    @default("")
   link            String    @default("")
+  category        String    @default("")
+  departmentId    String?   @db.Uuid
   readAt          DateTime?
   createdAt       DateTime  @default(now())
 

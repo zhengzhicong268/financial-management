@@ -946,4 +946,121 @@ assert(editAfterTransfer.status === 200 && editAfterTransfer.json.departmentId =
 const afterEditBossView = await boss.call('GET', '/budgets?year=2026&month=12')
 assert(afterEditBossView.json.departments.find((d) => d.departmentId === m2DeptAId)?.spent === 360 && afterEditBossView.json.departments.find((d) => d.departmentId === m2DeptBId)?.spent === 700, '调岗后历史部门费用被错误重算')
 
+
+// M3：部门预算硬拦截、并发控制、预警通知权限复核与超预算两级审批
+const m3DeptC = await boss.call('POST', '/departments', { name: `M3硬拦截部-${suffix}` })
+const m3DeptCId = m3DeptC.json.id
+const m3DeptCName = m3DeptC.json.name
+assert(m3DeptC.status === 201 && m3DeptCId, 'M3 测试部门创建失败')
+
+const m3U1 = await admin.call('POST', '/accounts', { username: `m3mgr1${suffix}`, name: 'M3负责人一', role: 'employee', password })
+const m3U2 = await admin.call('POST', '/accounts', { username: `m3mgr2${suffix}`, name: 'M3负责人二', role: 'employee', password })
+const m3UP = await admin.call('POST', '/accounts', { username: `m3plain${suffix}`, name: 'M3普通员工', role: 'employee', password })
+const m3C1 = new Client()
+const m3C2 = new Client()
+const m3P = new Client()
+for (const [client, u] of [[m3C1, m3U1], [m3C2, m3U2], [m3P, m3UP]]) {
+  const login = await client.call('POST', '/auth/login', { username: u.json.username, password })
+  client.csrf = login.json.csrfToken
+  assert(login.status === 200 || login.status === 201, 'M3 测试账号登录失败')
+}
+await boss.call('PATCH', `/accounts/${m3U1.json.membershipId}`, { departmentId: m3DeptCId, isDepartmentManager: true })
+await boss.call('PATCH', `/accounts/${m3U2.json.membershipId}`, { departmentId: m3DeptCId, isDepartmentManager: true })
+await boss.call('PATCH', `/accounts/${m3UP.json.membershipId}`, { departmentId: m3DeptCId, isDepartmentManager: false })
+
+// 预警通知：仅财务/BOSS/本部门管理层收到，普通员工（含录入人）、非管理层人事、admin 不收到
+await finance.call('PUT', `/budgets/departments/${m3DeptCId}`, { year: 2026, month: 12, budget: 1000, warnPct: 80, hardBlock: false })
+const warnExpense = await m3P.call('POST', '/expenses', { date: '2026-12-10', title: `M3预警费用-${suffix}`, amount: 820, category: '办公用品', paymentMethod: '员工垫付' })
+assert(warnExpense.status === 201, '非硬拦截下达到预警比例的费用应正常保存')
+const warnTitle = `部门预算预警：${m3DeptCName}（2026 年 12 月）`
+const c1Notices = await m3C1.call('GET', '/notifications')
+const warnNotice = c1Notices.json.items.find((n) => n.title === warnTitle)
+assert(Boolean(warnNotice) && warnNotice.link === '/budgets?year=2026&month=12' && warnNotice.body.includes('820.00'), '部门管理层未收到带正确跳转链接的预算预警')
+assert((await finance.call('GET', '/notifications')).json.items.some((n) => n.title === warnTitle), '财务未收到部门预算预警')
+assert((await boss.call('GET', '/notifications')).json.items.some((n) => n.title === warnTitle), 'BOSS 未收到部门预算预警')
+assert((await m3C2.call('GET', '/notifications')).json.items.some((n) => n.title === warnTitle), '同部门另一名管理层未收到预算预警')
+assert(!(await m3P.call('GET', '/notifications')).json.items.some((n) => n.title.includes('预算')), '普通员工收到了包含预算金额的通知')
+assert(!(await hrClient.call('GET', '/notifications')).json.items.some((n) => n.title === warnTitle), '未兼任管理层的人事收到了部门预算预警')
+assert(!(await admin.call('GET', '/notifications')).json.items.some((n) => n.title === warnTitle), 'admin 收到了部门预算预警')
+
+// 同一周期同一级别预警去重
+const secondWarnExpense = await m3P.call('POST', '/expenses', { date: '2026-12-11', title: `M3预警追加-${suffix}`, amount: 10, category: '办公用品', paymentMethod: '员工垫付' })
+assert(secondWarnExpense.status === 201, '追加费用保存失败')
+assert((await m3C1.call('GET', '/notifications')).json.items.filter((n) => n.title === warnTitle).length === 1, '同一周期预警通知重复推送')
+
+// 撤权后通知立即不可见，隐藏期间不能标记已读，恢复授权后仍未读
+await boss.call('PATCH', `/accounts/${m3U1.json.membershipId}`, { isDepartmentManager: false })
+const revokedNotices = await m3C1.call('GET', '/notifications')
+assert(!revokedNotices.json.items.some((n) => n.id === warnNotice.id), '撤销部门管理层后仍能看到历史预算预警内容')
+await m3C1.call('POST', '/notifications/read', { ids: [warnNotice.id] })
+await boss.call('PATCH', `/accounts/${m3U1.json.membershipId}`, { isDepartmentManager: true })
+const restoredNotices = await m3C1.call('GET', '/notifications')
+assert(restoredNotices.json.items.find((n) => n.id === warnNotice.id)?.read === false, '隐藏期间越权标记已读生效或恢复后通知丢失')
+
+// 硬拦截：409 提示不含预算与已发生金额，费用不落库
+await finance.call('PUT', `/budgets/departments/${m3DeptCId}`, { year: 2026, month: 12, budget: 1000, warnPct: 80, hardBlock: true })
+const blockedExpense = await m3P.call('POST', '/expenses', { date: '2026-12-12', title: `M3硬拦截单笔-${suffix}`, amount: 200, category: '办公用品', paymentMethod: '员工垫付' })
+assert(blockedExpense.status === 409 && blockedExpense.json.error?.code === 'DEPARTMENT_BUDGET_EXCEEDED', '超部门预算硬拦截未返回 409')
+assert(!JSON.stringify(blockedExpense.json).includes('1000') && !JSON.stringify(blockedExpense.json).includes('830'), '硬拦截错误提示泄露预算或累计金额')
+
+// 并发超支测试：剩余额度 170，同时提交 5 笔 100 元，必须恰好 1 笔成功、4 笔 409
+const m3BudgetRace = await Promise.all([1, 2, 3, 4, 5].map((i) => m3P.call('POST', '/expenses', { date: '2026-12-13', title: `M3并发费用${i}-${suffix}`, amount: 100, category: '办公用品', paymentMethod: '员工垫付' })))
+assert(m3BudgetRace.filter((r) => r.status === 201).length === 1 && m3BudgetRace.filter((r) => r.status === 409).length === 4, `并发超支结果不正确：${m3BudgetRace.map((r) => r.status).join(',')}`)
+const afterRaceOverview = await boss.call('GET', '/budgets?year=2026&month=12')
+const deptCRaceRow = afterRaceOverview.json.departments.find((d) => d.departmentId === m3DeptCId)
+assert(deptCRaceRow.spent === 930 && deptCRaceRow.hardBlock === true && deptCRaceRow.warnPct === 80, '并发拦截后部门累计费用突破硬拦截或配置未生效')
+
+// 修改费用金额同样受硬拦截约束，失败回滚保持原金额
+const updateBlocked = await m3P.call('PATCH', `/expenses/${warnExpense.json.id}`, { amount: 1000 })
+assert(updateBlocked.status === 409 && updateBlocked.json.error?.code === 'DEPARTMENT_BUDGET_EXCEEDED', '修改费用突破硬拦截未被拦截')
+const afterUpdateBlocked = await boss.call('GET', '/budgets?year=2026&month=12')
+assert(afterUpdateBlocked.json.departments.find((d) => d.departmentId === m3DeptCId).spent === 930, '被拦截的修改未回滚')
+
+// 超预算申请权限矩阵
+assert((await m3P.call('GET', '/budgets/overruns')).status === 403, '普通员工可查看超预算申请列表')
+assert((await m3P.call('POST', '/budgets/overruns', { departmentId: m3DeptCId, year: 2026, month: 12, proposedBudget: 3000, reason: '越权测试' })).status === 403, '普通员工可发起超预算申请')
+assert((await admin.call('GET', '/budgets/overruns')).status === 403, 'admin 可查看超预算申请')
+assert((await hrClient.call('POST', '/budgets/overruns', { departmentId: m3DeptCId, year: 2026, month: 12, proposedBudget: 3000, reason: '越权测试' })).status === 403, '非管理层人事可发起超预算申请')
+
+// 完整流程：部门管理层申请 -> 本人不可自审 -> 另一管理层确认 -> 财务复核 -> 预算生效
+const ov1 = await m3C1.call('POST', '/budgets/overruns', { departmentId: m3DeptCId, year: 2026, month: 12, proposedBudget: 3000, reason: '12月集中采购设备超出原预算' })
+assert(ov1.status === 201 && ov1.json.status === 'PENDING_MANAGER' && ov1.json.currentBudget === 1000 && ov1.json.proposedBudget === 3000, '部门管理层提交超预算申请失败')
+const ov1Id = ov1.json.id
+assert((await m3C2.call('POST', '/budgets/overruns', { departmentId: m3DeptCId, year: 2026, month: 12, proposedBudget: 4000, reason: '重复周期申请' })).status === 409, '同周期重复待审超预算申请未被拦截')
+assert((await m3C1.call('POST', '/budgets/overruns', { departmentId: m3DeptCId, year: 2026, month: 12, proposedBudget: 500, reason: '非调增申请' })).status === 400, '申请下调预算未被拦截')
+assert((await m3C1.call('POST', `/budgets/overruns/${ov1Id}/review`, { stage: 'manager', approved: true })).status === 403, '申请人自审超预算申请未被拒绝')
+assert((await m2EmpA.call('POST', `/budgets/overruns/${ov1Id}/review`, { stage: 'manager', approved: true })).status === 403, '其他部门管理层跨部门确认申请未被拒绝')
+assert((await m3C2.call('POST', `/budgets/overruns/${ov1Id}/review`, { stage: 'manager', approved: false, note: '' })).status === 400, '空意见驳回申请未被拒绝')
+assert((await finance.call('POST', `/budgets/overruns/${ov1Id}/review`, { stage: 'finance', approved: true })).status === 409, '财务跳过管理层确认直接复核未被拒绝')
+assert(!(await m2EmpA.call('GET', '/budgets/overruns')).json.some((r) => r.id === ov1Id), '跨部门管理层在列表中看到其他部门超预算申请')
+
+const mgrPass = await m3C2.call('POST', `/budgets/overruns/${ov1Id}/review`, { stage: 'manager', approved: true, note: '同意追加采购预算' })
+assert(mgrPass.status === 200 && mgrPass.json.status === 'PENDING_FINANCE' && mgrPass.json.canFinanceReview === false, '管理层确认后状态未进入待财务复核')
+assert((await m3C2.call('POST', `/budgets/overruns/${ov1Id}/review`, { stage: 'finance', approved: true })).status === 403, '部门管理层可越权执行财务复核')
+assert((await boss.call('POST', `/budgets/overruns/${ov1Id}/review`, { stage: 'finance', approved: true })).status === 403, 'BOSS 代执行财务复核未被拒绝')
+assert((await admin.call('POST', `/budgets/overruns/${ov1Id}/review`, { stage: 'finance', approved: true })).status === 403, 'admin 代执行财务复核未被拒绝')
+
+const finPass = await finance.call('POST', `/budgets/overruns/${ov1Id}/review`, { stage: 'finance', approved: true, note: '复核通过' })
+assert(finPass.status === 200 && finPass.json.status === 'APPROVED' && finPass.json.appliedPreviousBudget === 1000 && finPass.json.appliedBudget === 3000 && Boolean(finPass.json.appliedAt), '财务复核生效返回数据不正确')
+const budgetAfterApprove = await boss.call('GET', '/budgets?year=2026&month=12')
+assert(budgetAfterApprove.json.departments.find((d) => d.departmentId === m3DeptCId).budget === 3000, '财务复核通过后部门预算未真正写入')
+assert((await m3C1.call('GET', '/notifications')).json.items.some((n) => n.title.includes('超预算申请已通过并生效') && n.body.includes('3000.00')), '申请人未收到超预算生效通知')
+const afterIncrease = await m3P.call('POST', '/expenses', { date: '2026-12-15', title: `M3调增后放行-${suffix}`, amount: 200, category: '办公用品', paymentMethod: '员工垫付' })
+assert(afterIncrease.status === 201, '预算调增生效后原被拦截额度的费用仍无法录入')
+
+// 驳回与撤回分支（财务可发起，管理层确认后财务驳回；申请人撤回）
+const ovReject = await finance.call('POST', '/budgets/overruns', { departmentId: m3DeptCId, year: 2026, month: 0, proposedBudget: 200000, reason: '年度业务扩张调整' })
+assert(ovReject.status === 201 && ovReject.json.canManagerReview === false, '财务发起年度超预算申请失败')
+const ovRejectMgr = await m3C1.call('POST', `/budgets/overruns/${ovReject.json.id}/review`, { stage: 'manager', approved: true })
+assert(ovRejectMgr.status === 200 && ovRejectMgr.json.status === 'PENDING_FINANCE', '管理层确认财务发起的申请失败')
+const ovRejected = await finance.call('POST', `/budgets/overruns/${ovReject.json.id}/review`, { stage: 'finance', approved: false, note: '年度额度暂不调整' })
+assert(ovRejected.status === 200 && ovRejected.json.status === 'REJECTED', '财务驳回超预算申请失败')
+assert((await boss.call('GET', '/budgets?year=2026&month=0')).json.departments.find((d) => d.departmentId === m3DeptCId).budget === 0, '驳回后年度预算被错误修改')
+
+const ovCancel = await m3C1.call('POST', '/budgets/overruns', { departmentId: m3DeptCId, year: 2026, month: 11, proposedBudget: 50000, reason: '11月临时预算申请后撤回' })
+assert(ovCancel.status === 201, '撤回分支创建申请失败')
+assert((await m3C2.call('POST', `/budgets/overruns/${ovCancel.json.id}/cancel`, {})).status === 403, '他人撤回非本人申请未被拒绝')
+const cancelled = await m3C1.call('POST', `/budgets/overruns/${ovCancel.json.id}/cancel`, {})
+assert(cancelled.status === 200 && cancelled.json.status === 'CANCELLED', '申请人撤回待审申请失败')
+
 console.log(`API_LEDGER_SMOKE_PASS checks=${checks} company=${boot.json.company.name} invoice=${invoiceId} paidReimbursement=${rid}`)

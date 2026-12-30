@@ -13,6 +13,7 @@ import { canAccessExpense, canAccessInvoice, canCreateBusinessRecords, canViewCo
 import { toJsonValue } from '../../common/json'
 import { serializeAttachmentMeta } from '../attachments/attachments.service'
 import { assertProjectBudgetAllowed } from '../projects/projects.service'
+import { enforceDepartmentBudgetAfterWrite } from '../budgets/budget-rules'
 import {
   centsToYuan,
   dateOnlyString,
@@ -469,6 +470,7 @@ export class LedgerService {
         },
         include: expenseInclude,
       })
+      await enforceDepartmentBudgetAfterWrite(tx, auth.companyId, row.departmentId, row.expenseDate)
       await this.audit(tx, auth, 'expense.create', 'Expense', row.id, undefined, { title: input.title, amount: input.amount, ownerUserId, departmentId: ownerMembership.departmentId }, requestId)
       return row
     })
@@ -487,24 +489,28 @@ export class LedgerService {
       throw new ConflictException({ code: 'EXPENSE_IN_REIMBURSEMENT', message: '费用已加入报销单，请先驳回或删除对应报销单后再修改' })
     }
     if (input.invoiceId !== undefined) await this.assertInvoiceLinkAllowed(this.prisma, auth, input.invoiceId)
-    await assertProjectBudgetAllowed(this.prisma, auth.companyId, input.projectId !== undefined ? input.projectId : current.projectId, input.amount !== undefined ? yuanToCents(input.amount) : current.amountCents, current.id)
-    const updated = await this.prisma.expense.update({
-      where: { id },
-      data: {
-        ...(input.date !== undefined ? { expenseDate: dateToUtcMidnight(input.date) } : {}),
-        ...(input.title !== undefined ? { title: input.title } : {}),
-        ...(input.amount !== undefined ? { amountCents: yuanToCents(input.amount) } : {}),
-        ...(input.category !== undefined ? { category: input.category } : {}),
-        ...(input.paymentMethod !== undefined ? { paymentMethod: input.paymentMethod } : {}),
-        ...(input.vendor !== undefined ? { vendor: input.vendor } : {}),
-        ...(input.notes !== undefined ? { notes: input.notes } : {}),
-        ...(input.invoiceId !== undefined ? { invoiceId: input.invoiceId || null } : {}),
-        ...(input.projectId !== undefined ? { projectId: input.projectId || null } : {}),
-        version: { increment: 1 },
-      },
-      include: expenseInclude,
+    const updated = await this.prisma.$transaction(async (tx) => {
+      await assertProjectBudgetAllowed(tx, auth.companyId, input.projectId !== undefined ? input.projectId : current.projectId, input.amount !== undefined ? yuanToCents(input.amount) : current.amountCents, current.id)
+      const row = await tx.expense.update({
+        where: { id },
+        data: {
+          ...(input.date !== undefined ? { expenseDate: dateToUtcMidnight(input.date) } : {}),
+          ...(input.title !== undefined ? { title: input.title } : {}),
+          ...(input.amount !== undefined ? { amountCents: yuanToCents(input.amount) } : {}),
+          ...(input.category !== undefined ? { category: input.category } : {}),
+          ...(input.paymentMethod !== undefined ? { paymentMethod: input.paymentMethod } : {}),
+          ...(input.vendor !== undefined ? { vendor: input.vendor } : {}),
+          ...(input.notes !== undefined ? { notes: input.notes } : {}),
+          ...(input.invoiceId !== undefined ? { invoiceId: input.invoiceId || null } : {}),
+          ...(input.projectId !== undefined ? { projectId: input.projectId || null } : {}),
+          version: { increment: 1 },
+        },
+        include: expenseInclude,
+      })
+      await enforceDepartmentBudgetAfterWrite(tx, auth.companyId, row.departmentId, row.expenseDate)
+      await this.audit(tx, auth, 'expense.update', 'Expense', id, { title: current.title, amount: centsToYuan(current.amountCents) }, { title: row.title, amount: centsToYuan(row.amountCents) }, requestId)
+      return row
     })
-    await this.audit(this.prisma, auth, 'expense.update', 'Expense', id, { title: current.title, amount: centsToYuan(current.amountCents) }, { title: updated.title, amount: centsToYuan(updated.amountCents) }, requestId)
     const ownerNames = await this.namesMap(this.prisma, [updated.ownerUserId])
     return serializeExpense(updated, ownerNames.get(updated.ownerUserId) || '')
   }

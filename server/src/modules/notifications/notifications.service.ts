@@ -2,25 +2,49 @@ import { Injectable, NotFoundException } from '@nestjs/common'
 import { PrismaService } from '../../prisma/prisma.service'
 import type { AuthContext } from '../../common/auth.types'
 import { toJsonValue } from '../../common/json'
+import { canViewCompanyBudget } from '../../common/permissions'
+import type { Prisma } from '@prisma/client'
 
 @Injectable()
 export class NotificationsService {
   constructor(private readonly prisma: PrismaService) {}
 
+  private async visibilityWhere(auth: AuthContext): Promise<Prisma.NotificationWhereInput> {
+    if (canViewCompanyBudget(auth)) return { recipientUserId: auth.userId }
+    let deptBudgetVisible = false
+    if (auth.isDepartmentManager && auth.departmentId) {
+      const dept = await this.prisma.department.findFirst({ where: { id: auth.departmentId, companyId: auth.companyId, active: true }, select: { id: true } })
+      deptBudgetVisible = Boolean(dept)
+    }
+    return {
+      recipientUserId: auth.userId,
+      OR: [
+        { category: { not: 'BUDGET' } },
+        ...(deptBudgetVisible ? [{ category: 'BUDGET', departmentId: auth.departmentId || '' }] : []),
+      ],
+    }
+  }
+
   async myNotifications(auth: AuthContext) {
+    const where = await this.visibilityWhere(auth)
     const [items, unreadCount] = await Promise.all([
-      this.prisma.notification.findMany({ where: { recipientUserId: auth.userId }, orderBy: { createdAt: 'desc' }, take: 30 }),
-      this.prisma.notification.count({ where: { recipientUserId: auth.userId, readAt: null } }),
+      this.prisma.notification.findMany({ where, orderBy: { createdAt: 'desc' }, take: 30 }),
+      this.prisma.notification.count({ where: { ...where, readAt: null } }),
     ])
     return {
       unreadCount,
-      items: items.map((n) => ({ id: n.id, title: n.title, body: n.body, link: n.link, read: Boolean(n.readAt), createdAt: n.createdAt.toISOString() })),
+      items: items.map((n) => ({
+        id: n.id, title: n.title, body: n.body,
+        link: n.category === 'BUDGET' && !n.link.startsWith('/budgets') ? '' : n.link,
+        read: Boolean(n.readAt), createdAt: n.createdAt.toISOString(),
+      })),
     }
   }
 
   async markRead(auth: AuthContext, ids?: string[]) {
+    const visibility = await this.visibilityWhere(auth)
     await this.prisma.notification.updateMany({
-      where: { recipientUserId: auth.userId, readAt: null, ...(ids?.length ? { id: { in: ids } } : {}) },
+      where: { AND: [visibility, { readAt: null, ...(ids?.length ? { id: { in: ids } } : {}) }] },
       data: { readAt: new Date() },
     })
     return this.myNotifications(auth)

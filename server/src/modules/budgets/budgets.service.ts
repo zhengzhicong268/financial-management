@@ -5,6 +5,9 @@ import { canEditDepartmentBudget, canViewDepartmentBudget } from '../../common/p
 import { centsToYuan } from '../ledger/ledger.rules'
 import { yuanToCents } from '../ledger/ledger.schemas'
 import { toJsonValue } from '../../common/json'
+import { budgetPeriodRange, periodLabelOf } from './budget-rules'
+
+export { budgetPeriodRange }
 
 export interface BudgetPeriodInput {
   year?: number
@@ -15,11 +18,8 @@ export interface DepartmentBudgetUpsertInput {
   year: number
   month: number
   budget: number
-}
-
-export function budgetPeriodRange(year: number, month: number): { start: Date; end: Date } {
-  if (month === 0) return { start: new Date(Date.UTC(year, 0, 1)), end: new Date(Date.UTC(year + 1, 0, 1)) }
-  return { start: new Date(Date.UTC(year, month - 1, 1)), end: new Date(Date.UTC(year, month, 1)) }
+  warnPct?: number
+  hardBlock?: boolean
 }
 
 export function budgetUsage(budget: number, spent: number) {
@@ -57,12 +57,19 @@ export class BudgetsService {
         _sum: { amountCents: true },
       }),
     ])
-    const budgetMap = new Map(budgets.map((item) => [item.departmentId, Number(item.budgetCents) / 100]))
+    const budgetMap = new Map(budgets.map((item) => [item.departmentId, item]))
     const spentMap = new Map(spentRows.map((item) => [item.departmentId, item._sum.amountCents ? Number(item._sum.amountCents) / 100 : 0]))
     const departmentViews = departments.map((department) => {
-      const budget = budgetMap.get(department.id) ?? 0
+      const row = budgetMap.get(department.id)
+      const budget = row ? Number(row.budgetCents) / 100 : 0
       const spent = spentMap.get(department.id) ?? 0
-      return { departmentId: department.id, departmentName: department.name, budget, spent, ...budgetUsage(budget, spent) }
+      const warnPct = row?.warnPct ?? 80
+      return {
+        departmentId: department.id, departmentName: department.name, budget, spent, warnPct,
+        hardBlock: row?.hardBlock ?? false,
+        warning: budget > 0 && spent * 100 >= budget * warnPct,
+        ...budgetUsage(budget, spent),
+      }
     })
 
     let companyView: { monthlyBudget: number; annualBudget: number; budget: number; spent: number; remaining: number; usagePct: number; overBudget: boolean; hasBudget: boolean } | null = null
@@ -96,17 +103,24 @@ export class BudgetsService {
     const before = await this.prisma.departmentBudget.findUnique({ where })
     const row = await this.prisma.departmentBudget.upsert({
       where,
-      create: { companyId: auth.companyId, departmentId, year: input.year, month: input.month, budgetCents, updatedById: auth.userId },
-      update: { budgetCents, updatedById: auth.userId },
+      create: {
+        companyId: auth.companyId, departmentId, year: input.year, month: input.month, budgetCents, updatedById: auth.userId,
+        warnPct: input.warnPct ?? 80, hardBlock: input.hardBlock ?? false,
+      },
+      update: {
+        budgetCents, updatedById: auth.userId,
+        ...(input.warnPct !== undefined ? { warnPct: input.warnPct } : {}),
+        ...(input.hardBlock !== undefined ? { hardBlock: input.hardBlock } : {}),
+      },
     })
     await this.prisma.auditLog.create({
       data: {
         companyId: auth.companyId, actorUserId: auth.userId, action: before ? 'department_budget.update' : 'department_budget.create',
         entityType: 'DepartmentBudget', entityId: row.id,
-        beforeJson: before ? toJsonValue({ year: before.year, month: before.month, budget: centsToYuan(before.budgetCents) }) : undefined,
-        afterJson: toJsonValue({ department: department.name, year: row.year, month: row.month, budget: input.budget }), requestId: requestId || null,
+        beforeJson: before ? toJsonValue({ year: before.year, month: before.month, budget: centsToYuan(before.budgetCents), warnPct: before.warnPct, hardBlock: before.hardBlock }) : undefined,
+        afterJson: toJsonValue({ department: department.name, year: row.year, month: row.month, label: periodLabelOf(row.year, row.month), budget: input.budget, warnPct: row.warnPct, hardBlock: row.hardBlock }), requestId: requestId || null,
       },
     })
-    return { id: row.id, departmentId, departmentName: department.name, year: row.year, month: row.month, budget: centsToYuan(row.budgetCents) }
+    return { id: row.id, departmentId, departmentName: department.name, year: row.year, month: row.month, budget: centsToYuan(row.budgetCents), warnPct: row.warnPct, hardBlock: row.hardBlock }
   }
 }
