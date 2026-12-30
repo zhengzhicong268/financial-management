@@ -12,7 +12,7 @@ import type { FinanceData } from '@/types'
 
 const phases = [
   { title: '第一阶段 · 当前已跑通', subtitle: '本机前后端与数据库联调', items: ['发票 PDF / XML / 图片本地识别与人工校正', 'PostgreSQL 账号认证、会话 Cookie 与五种角色权限隔离', '发票、费用、报销台账与审批/线下打款状态机', '报销统计（待报销、未报销、待打款、已报销、合计）与 CSV 导出'] },
-  { title: '第二阶段 · 团队上线前', subtitle: '建议优先投入', items: ['局域网/公网 HTTPS 部署，手机浏览器远程上传发票', '原始发票附件持久化（对象存储 + 访问签名），保留 OCR 文件', '财务复核的数据修正工单执行器（处理重复入账与错误数据）', '分布式登录限流、消息通知与数据库每日自动备份'] },
+  { title: '第二阶段 · 团队上线前', subtitle: '建议优先投入', items: ['局域网/公网 HTTPS 部署，手机浏览器远程上传发票', '附件切换 S3/MinIO 对象存储与短时签名外链（当前已支持服务器本地存储与权限预览）', '财务复核的数据修正工单执行器（处理重复入账与错误数据）', '分布式登录限流、消息通知与数据库每日自动备份'] },
   { title: '第三阶段 · 业务扩展', subtitle: '按真实需求迭代', items: ['部门 / 项目预算、成本中心和超预算审批', '供应商档案、合同、付款计划与银行流水对账', '发票验真通道、OFD 解析和电子会计档案', '财务软件凭证接口与经营分析看板'] },
 ]
 
@@ -75,7 +75,7 @@ export default function Settings() {
 
         <section className="rounded-2xl border border-border bg-[#fcfdfc] p-5 md:p-6">
           <div className="flex items-center gap-3"><span className="flex size-10 items-center justify-center rounded-xl bg-[#e5efe8] text-primary"><DatabaseBackup className="size-5" /></span><div><h2 className="font-display text-lg font-semibold text-ink">数据与安全</h2><p className="mt-1 text-xs text-muted-foreground">台账已保存到 PostgreSQL，多浏览器登录共享同一份数据</p></div></div>
-          <div className="mt-5 rounded-xl bg-[#f3f7f4] p-4 text-sm leading-6 text-muted-foreground"><ShieldCheck className="mb-2 size-5 text-primary" />发票图片/PDF 目前仍在当前浏览器内解析并提取字段，保存的是票面字段与文件名（原始文件持久化与对象存储尚未接入）。员工只能看到本人相关记录；作废报销单为软删除并留审计日志。遇到重复入账请由 admin 提数据修正工单。</div>
+          <div className="mt-5 rounded-xl bg-[#f3f7f4] p-4 text-sm leading-6 text-muted-foreground"><ShieldCheck className="mb-2 size-5 text-primary" />发票图片/PDF 在浏览器内解析字段，确认保存后原始文件会上传到服务器本地存储目录，按权限支持在线预览与下载。员工只能看到本人相关记录；作废报销单为软删除并留审计日志。遇到重复入账请由 admin 提数据修正工单。</div>
           <div className="mt-4"><Button type="button" variant="outline" onClick={backup} className="h-11"><Download />下载当前可见数据 JSON 备份</Button></div>
         </section>
       </div>

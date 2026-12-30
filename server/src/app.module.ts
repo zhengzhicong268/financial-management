@@ -10,6 +10,7 @@ import { AuthModule } from './modules/auth/auth.module'
 import { HealthModule } from './modules/health/health.module'
 import { RepairsModule } from './modules/repairs/repairs.module'
 import { LedgerModule } from './modules/ledger/ledger.module'
+import { AttachmentsModule } from './modules/attachments/attachments.module'
 
 @Module({
   imports: [
@@ -19,6 +20,7 @@ import { LedgerModule } from './modules/ledger/ledger.module'
     AccountsModule,
     RepairsModule,
     LedgerModule,
+    AttachmentsModule,
     HealthModule,
   ],
   providers: [

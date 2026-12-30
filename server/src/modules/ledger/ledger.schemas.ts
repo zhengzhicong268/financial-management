@@ -28,6 +28,7 @@ export const createInvoiceSchema = z.object({
   fileName: z.string().max(255).default(''),
   rawText: z.string().max(50_000).optional(),
   source: invoiceSourceSchema.default('手工录入'),
+  attachmentIds: z.array(z.string().uuid()).max(10).optional().default([]),
 })
 
 export const updateInvoiceSchema = createInvoiceSchema.partial().refine(

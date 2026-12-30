@@ -26,6 +26,13 @@ export interface PaymentDetails {
   confirmedAt: string
 }
 
+export interface InvoiceAttachmentMeta {
+  id: string
+  fileName: string
+  mimeType: string
+  byteSize: number
+}
+
 export interface Invoice {
   id: string
   number: string
@@ -43,6 +50,7 @@ export interface Invoice {
   reimbursementId?: string
   source: 'PDF文字层' | '图片OCR' | 'XML解析' | '手工录入' | '演示数据'
   fileName: string
+  attachments?: InvoiceAttachmentMeta[]
   notes: string
   rawText?: string
   createdAt: string

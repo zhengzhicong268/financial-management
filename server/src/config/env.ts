@@ -10,6 +10,7 @@ const envSchema = z.object({
   SESSION_COOKIE_NAME: z.string().min(1).default('mingxi_session'),
   SESSION_TTL_HOURS: z.coerce.number().min(1).max(168).default(12),
   BOOTSTRAP_ADMIN_TOKEN: z.string().default(''),
+  ATTACHMENT_STORAGE_DIR: z.string().default(''),
 })
 
 export type AppEnv = z.infer<typeof envSchema>

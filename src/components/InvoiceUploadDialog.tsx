@@ -17,7 +17,7 @@ interface Props {
 }
 
 export default function InvoiceUploadDialog({ open, onOpenChange }: Props) {
-  const { settings, invoices, addInvoice, addExpense } = useFinance()
+  const { settings, invoices, addInvoice, uploadAttachment, addExpense } = useFinance()
   const [draft, setDraft] = useState<InvoiceDraft>(() => emptyInvoiceDraft(settings))
   const [stage, setStage] = useState<'upload' | 'review'>('upload')
   const [loading, setLoading] = useState(false)
@@ -25,6 +25,7 @@ export default function InvoiceUploadDialog({ open, onOpenChange }: Props) {
   const [progress, setProgress] = useState({ message: '', value: 0 })
   const [error, setError] = useState('')
   const [previewUrl, setPreviewUrl] = useState('')
+  const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [createExpense, setCreateExpense] = useState(true)
   const [dragging, setDragging] = useState(false)
   const [showRawText, setShowRawText] = useState(false)
@@ -39,6 +40,7 @@ export default function InvoiceUploadDialog({ open, onOpenChange }: Props) {
       setShowRawText(false)
       if (previewUrl) URL.revokeObjectURL(previewUrl)
       setPreviewUrl('')
+      setSelectedFile(null)
     }
   }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -55,6 +57,7 @@ export default function InvoiceUploadDialog({ open, onOpenChange }: Props) {
       setDraft({ ...emptyInvoiceDraft(settings), ...parsed, fileName: file.name, rawText: result.text, source: result.source })
       if (previewUrl) URL.revokeObjectURL(previewUrl)
       setPreviewUrl(file.type.startsWith('image/') ? URL.createObjectURL(file) : '')
+      setSelectedFile(file)
       setStage('review')
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : '文件识别失败，请重试')
@@ -71,6 +74,7 @@ export default function InvoiceUploadDialog({ open, onOpenChange }: Props) {
   }
 
   const manualEntry = () => {
+    setSelectedFile(null)
     setDraft(emptyInvoiceDraft(settings))
     setPreviewUrl('')
     setStage('review')
@@ -109,12 +113,22 @@ export default function InvoiceUploadDialog({ open, onOpenChange }: Props) {
     if (!draft.amount || Number(draft.amount) <= 0) return setError('价税合计必须大于 0')
     setSubmitting(true)
     try {
+      let attachmentIds: string[] | undefined
+      if (selectedFile) {
+        try {
+          const uploaded = await uploadAttachment(selectedFile)
+          attachmentIds = [uploaded.id]
+        } catch (uploadReason) {
+          setError(`原始文件上传服务器失败：${uploadReason instanceof Error ? uploadReason.message : '请重试'}`)
+          return
+        }
+      }
       const result = await addInvoice({
         ...draft,
         number: draft.number.trim(), code: draft.code.trim(), sellerName: draft.sellerName.trim(), buyerName: draft.buyerName.trim(),
         buyerTaxId: normalizeTaxId(draft.buyerTaxId), sellerTaxId: normalizeTaxId(draft.sellerTaxId), amount: Number(draft.amount),
         taxAmount: Number(draft.taxAmount || 0), notes: draft.notes.trim(), rawText: draft.rawText,
-      })
+      }, attachmentIds)
       if (createExpense) {
         try {
           await addExpense({ date: draft.date, title: draft.notes.trim() || `${draft.sellerName}发票费用`, amount: Number(draft.amount), category: draft.category, paymentMethod: '员工垫付', vendor: draft.sellerName.trim(), invoiceId: result.invoice.id, notes: '由发票自动关联' })
@@ -153,7 +167,7 @@ export default function InvoiceUploadDialog({ open, onOpenChange }: Props) {
           </div>
           {error && <div role="alert" className="rounded-lg bg-rose-50 px-4 py-3 text-sm leading-6 text-rose-800">{error}</div>}
           <div className="flex flex-col gap-3 rounded-xl bg-[#f5f7f6] p-4 text-xs leading-5 text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
-            <span className="flex items-start gap-2"><ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" />文件仅在当前浏览器中解析，不会上传到外部服务器。此原型不保存原始附件。</span>
+            <span className="flex items-start gap-2"><ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" />识别解析在当前浏览器完成；确认保存后原始发票文件会上传到你自己部署的服务器存储，供有权限的同事核对。</span>
             <button type="button" onClick={manualEntry} disabled={loading} className="min-h-11 shrink-0 cursor-pointer rounded-lg px-3 text-sm font-medium text-primary hover:bg-accent disabled:opacity-50">手动录入</button>
           </div>
         </>}
@@ -194,7 +208,7 @@ export default function InvoiceUploadDialog({ open, onOpenChange }: Props) {
           {error && <p role="alert" className="rounded-lg bg-rose-50 px-4 py-3 text-sm text-rose-800">{error}</p>}
           <div className="flex flex-col gap-3 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">
             <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm text-ink"><input type="checkbox" checked={createExpense} onChange={(event) => setCreateExpense(event.target.checked)} className="size-4 accent-[#176344]" /><span className="flex items-center gap-1.5"><Check className="size-4 text-primary" />同时新增一笔关联费用</span></label>
-            <div className="flex gap-2"><Button type="button" variant="outline" onClick={() => setStage('upload')} className="h-11">重新选择</Button><Button type="submit" disabled={submitting} className="h-11 px-5">{submitting ? '正在保存…' : '确认并保存'}</Button></div>
+            <div className="flex gap-2"><Button type="button" variant="outline" onClick={() => setStage('upload')} className="h-11">重新选择</Button><Button type="submit" disabled={submitting} className="h-11 px-5">{submitting ? (selectedFile ? '正在上传原票并保存…' : '正在保存…') : '确认并保存'}</Button></div>
           </div>
         </form>}
       </DialogContent>

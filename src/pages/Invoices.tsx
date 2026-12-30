@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { Download, FilePlus2, Plus, Search, ShieldAlert } from 'lucide-react'
+import { Download, Eye, FilePlus2, Plus, Search, ShieldAlert } from 'lucide-react'
 import { toast } from 'sonner'
 import { PageHeader, EmptyState, StatusPill } from '@/components/shared'
 import { Button } from '@/components/ui/button'
@@ -13,7 +13,8 @@ import ReimbursementDialog from '@/components/ReimbursementDialog'
 import { useFinance } from '@/hooks/useFinanceData'
 import { useAuth } from '@/hooks/useAuth'
 import { categories, downloadCsv, invoiceKey, money } from '@/lib/finance'
-import type { Expense, Invoice } from '@/types'
+import type { Expense, Invoice, InvoiceAttachmentMeta } from '@/types'
+import { apiBlob } from '@/lib/api'
 
 export default function Invoices() {
   const { invoices, expenses, settings, deleteInvoice } = useFinance()
@@ -23,6 +24,8 @@ export default function Invoices() {
   const [category, setCategory] = useState('全部类别')
   const [uploadOpen, setUploadOpen] = useState(false)
   const [selected, setSelected] = useState<Invoice | null>(null)
+  const [previewFile, setPreviewFile] = useState<{ url: string; fileName: string; mimeType: string } | null>(null)
+  const [attachmentBusy, setAttachmentBusy] = useState('')
   const [deleting, setDeleting] = useState<Invoice | null>(null)
   const [expenseInvoice, setExpenseInvoice] = useState<Invoice | null>(null)
   const [reimbursementExpense, setReimbursementExpense] = useState<Expense | null>(null)
@@ -36,6 +39,40 @@ export default function Invoices() {
 
   const duplicateIds = new Set(invoices.filter((item, index) => invoices.findIndex((other) => invoiceKey(other) === invoiceKey(item)) !== index).map((item) => item.id))
   const expenseFor = (invoice: Invoice) => expenses.find((item) => item.invoiceId === invoice.id)
+
+  const handleAttachment = async (file: InvoiceAttachmentMeta, mode: 'view' | 'download') => {
+    setAttachmentBusy(file.id)
+    try {
+      const blob = await apiBlob(`/attachments/${file.id}`)
+      const url = URL.createObjectURL(blob)
+      if (mode === 'download') {
+        const anchor = document.createElement('a')
+        anchor.href = url
+        anchor.download = file.fileName
+        document.body.appendChild(anchor)
+        anchor.click()
+        anchor.remove()
+        window.setTimeout(() => URL.revokeObjectURL(url), 10000)
+        toast.success('已开始下载原始发票文件')
+      } else {
+        setPreviewFile((old) => {
+          if (old) URL.revokeObjectURL(old.url)
+          return { url, fileName: file.fileName, mimeType: file.mimeType }
+        })
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '读取原始发票失败')
+    } finally {
+      setAttachmentBusy('')
+    }
+  }
+
+  const closePreview = () => {
+    setPreviewFile((old) => {
+      if (old) URL.revokeObjectURL(old.url)
+      return null
+    })
+  }
 
   const exportInvoices = () => {
     downloadCsv(`发票台账_${new Date().toISOString().slice(0, 10)}.csv`, ['发票号码', '发票代码', '开票日期', '发票类型', '销售方名称', '销售方税号', '购买方名称', '购买方税号', '价税合计', '税额', '费用类别', '报销状态', '来源文件'], filtered.map((item) => [item.number, item.code, item.date, item.type, item.sellerName, item.sellerTaxId, item.buyerName, item.buyerTaxId, item.amount.toFixed(2), item.taxAmount.toFixed(2), item.category, item.status, item.fileName]))
@@ -76,8 +113,45 @@ export default function Invoices() {
           <dl className="grid gap-x-6 gap-y-4 text-sm sm:grid-cols-2">
             {[['发票号码', selected.number], ['发票代码', selected.code || '数电票无代码'], ['开票日期', selected.date], ['费用类别', selected.category], ['购买方名称', selected.buyerName], ['购买方税号', selected.buyerTaxId || '未填写'], ['销售方名称', selected.sellerName], ['销售方税号', selected.sellerTaxId || '未识别'], ['税额', money(selected.taxAmount)], ['费用说明', selected.notes || '—'], ['来源文件', selected.fileName || '手工录入'], ['记录来源', selected.source]].map(([label, value]) => <div key={label} className="min-w-0"><dt className="text-xs text-muted-foreground">{label}</dt><dd className="mt-1.5 break-words leading-6 text-ink">{value}</dd></div>)}
           </dl>
+          {selected.attachments && selected.attachments.length > 0 && (
+            <div className="rounded-xl border border-[#c9dfd0] bg-[#f3f8f5] p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-sm font-semibold text-ink">原始发票附件（已存服务器）</span>
+                <span className="text-xs text-muted-foreground">{selected.attachments.length} 个文件</span>
+              </div>
+              <div className="mt-3 space-y-2">
+                {selected.attachments.map((file) => (
+                  <div key={file.id} className="flex flex-col gap-2 rounded-lg bg-white p-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0"><div className="break-all text-sm font-medium text-ink">{file.fileName}</div><div className="mt-0.5 text-xs text-muted-foreground">{file.mimeType} · {(file.byteSize / 1024).toFixed(1)} KB</div></div>
+                    <div className="flex shrink-0 gap-2">
+                      <Button type="button" size="sm" variant="outline" disabled={attachmentBusy === file.id} onClick={() => void handleAttachment(file, 'view')} className="h-10"><Eye />{attachmentBusy === file.id ? '加载中…' : '在线查看'}</Button>
+                      <Button type="button" size="sm" variant="outline" disabled={attachmentBusy === file.id} onClick={() => void handleAttachment(file, 'download')} className="h-10"><Download />下载</Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
           {selected.rawText && <details className="rounded-lg border border-border p-3 text-sm"><summary className="min-h-11 cursor-pointer leading-10 text-primary">查看识别原文</summary><pre className="max-h-56 overflow-auto whitespace-pre-wrap break-words pt-3 font-sans text-xs leading-5 text-muted-foreground">{selected.rawText}</pre></details>}
           <div className="flex flex-col-reverse gap-2 border-t border-border pt-4 sm:flex-row sm:justify-between"><Button type="button" variant="outline" onClick={() => { setDeleting(selected); setSelected(null) }} className="h-11 border-rose-200 text-rose-700 hover:bg-rose-50 hover:text-rose-800">删除记录</Button><div className="flex gap-2"><Button type="button" variant="outline" onClick={() => setSelected(null)} className="h-11">关闭</Button><Button type="button" onClick={() => { const linked = expenseFor(selected); setSelected(null); if (linked) setReimbursementExpense(linked); else setExpenseInvoice(selected) }} disabled={Boolean(expenseFor(selected)?.reimbursementId)} className="h-11"><Plus />{expenseFor(selected) ? '发起报销' : '记为费用'}</Button></div></div>
+        </>}
+      </DialogContent>
+    </Dialog>
+
+
+    <Dialog open={Boolean(previewFile)} onOpenChange={(open) => { if (!open) closePreview() }}>
+      <DialogContent className="max-h-[94dvh] overflow-hidden sm:max-w-4xl">
+        {previewFile && <>
+          <DialogHeader><DialogTitle className="pr-8 text-base">{previewFile.fileName}</DialogTitle><DialogDescription>原始发票文件预览（从服务器按权限读取）</DialogDescription></DialogHeader>
+          {previewFile.mimeType === 'application/pdf'
+            ? <iframe src={previewFile.url} title="原始发票 PDF 预览" className="h-[72dvh] w-full rounded-lg border border-border bg-white" />
+            : previewFile.mimeType.startsWith('image/')
+              ? <div className="flex max-h-[72dvh] items-center justify-center overflow-auto rounded-lg bg-[#f5f7f6] p-3"><img src={previewFile.url} alt={previewFile.fileName} className="max-h-[70dvh] max-w-full object-contain" /></div>
+              : <p className="rounded-lg bg-[#f5f7f6] p-6 text-center text-sm text-muted-foreground">XML 文件不支持浏览器内直接预览，请下载后用专业工具打开。</p>}
+          <div className="flex justify-end gap-2 border-t border-border pt-3">
+            <Button type="button" variant="outline" onClick={closePreview} className="h-10">关闭预览</Button>
+            <Button type="button" onClick={() => { const url = previewFile.url; const a = document.createElement('a'); a.href = url; a.download = previewFile.fileName; document.body.appendChild(a); a.click(); a.remove(); void url }} className="h-10"><Download />下载原文件</Button>
+          </div>
         </>}
       </DialogContent>
     </Dialog>

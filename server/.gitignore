@@ -3,3 +3,4 @@ dist/
 .env
 *.log
 .bootstrap-token.local.txt
+storage/

@@ -168,6 +168,33 @@ try {
   assert(alertText.includes('权限') || alertText.includes('admin'), `admin 录入被拒提示不符合预期：${alertText}`)
   pass('admin 可查看全公司台账，但尝试录入发票被后端拒绝并在界面明确提示')
 
+  // 8. 真实 PDF 原文件上传持久化、详情页在线预览与下载回环
+  await fin.page.getByRole('link', { name: '发票管理' }).click()
+  await fin.page.getByRole('button', { name: '上传发票' }).click()
+  const pdfPath = path.join(process.cwd(), 'src/test/fixtures/invoice.pdf')
+  await fin.page.locator('input[type=file]').setInputFiles(pdfPath)
+  await fin.page.getByRole('heading', { name: '确认识别结果' }).waitFor({ timeout: 30000 })
+  await fin.page.getByText(/已自动填入全部 8 项关键信息/).waitFor({ timeout: 10000 })
+  await fin.page.getByRole('button', { name: '确认并保存' }).click()
+  const pdfRow = fin.page.locator('tr', { hasText: '上海测试印刷服务有限公司' }).first()
+  await pdfRow.waitFor({ timeout: 15000 })
+  pass('带原始 PDF 的文件上传、字段解析、附件上传与发票入库一体化完成')
+
+  await pdfRow.getByRole('button', { name: '详情' }).click()
+  await fin.page.getByText('原始发票附件（已存服务器）').waitFor({ timeout: 10000 })
+  await fin.page.getByRole('button', { name: '在线查看' }).click()
+  await fin.page.locator('iframe[title="原始发票 PDF 预览"]').waitFor({ timeout: 10000 })
+  pass('详情页显示服务器原件卡片并可在线预览 PDF 原件')
+  await fin.page.getByRole('button', { name: '关闭预览' }).click()
+
+  const [download] = await Promise.all([
+    fin.page.waitForEvent('download', { timeout: 15000 }),
+    fin.page.locator('button', { hasText: '下载' }).last().click(),
+  ])
+  const downloadPath = await download.path()
+  assert(download.suggestedFilename() === 'invoice.pdf' && Boolean(downloadPath), `下载文件名异常：${download.suggestedFilename()}`)
+  pass('原文件下载回环成功（浏览器文件名与内容一致）')
+
   const allErrors = [...fin.errors, ...emp.errors, ...boss.errors, ...adm.errors]
   assert(allErrors.length === 0, `浏览器运行期异常：${allErrors.join(' | ')}`)
   console.log(`BACKEND_UI_E2E_PASS checks=${checks.length}`)

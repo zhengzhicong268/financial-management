@@ -37,8 +37,9 @@ interface RequestOptions {
 
 export async function apiRequest<T = unknown>(path: string, options: RequestOptions = {}): Promise<T> {
   const method = options.method || 'GET'
+  const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData
   const headers: Record<string, string> = { ...options.headers }
-  if (options.body !== undefined) headers['content-type'] = 'application/json'
+  if (options.body !== undefined && !isFormData) headers['content-type'] = 'application/json'
   if (!['GET', 'HEAD'].includes(method) && csrfToken) headers['x-csrf-token'] = csrfToken
 
   let response: Response
@@ -47,7 +48,7 @@ export async function apiRequest<T = unknown>(path: string, options: RequestOpti
       method,
       headers,
       credentials: 'same-origin',
-      body: options.body === undefined ? undefined : JSON.stringify(options.body),
+      body: options.body === undefined ? undefined : isFormData ? options.body as FormData : JSON.stringify(options.body),
     })
   } catch {
     throw new ApiError('无法连接后端服务，请确认后端 API 已在 3000 端口启动（可运行 start-mingxi.bat）。', 0, 'NETWORK_ERROR')
@@ -68,4 +69,14 @@ export async function apiRequest<T = unknown>(path: string, options: RequestOpti
   }
 
   return json as T
+}
+
+export async function apiBlob(path: string): Promise<Blob> {
+  const response = await fetch(`${API_PREFIX}${path}`, { credentials: 'same-origin' })
+  if (!response.ok) {
+    let message = `读取附件失败（HTTP ${response.status}）`
+    try { message = (await response.json())?.error?.message || message } catch { /* ignore */ }
+    throw new ApiError(message, response.status)
+  }
+  return response.blob()
 }

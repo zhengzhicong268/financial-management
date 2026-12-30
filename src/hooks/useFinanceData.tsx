@@ -2,7 +2,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { apiRequest } from '@/lib/api'
 import { useAuth } from '@/hooks/useAuth'
-import type { CompanySettings, Expense, FinanceData, Invoice, PaymentDetails, Reimbursement } from '@/types'
+import type { CompanySettings, Expense, FinanceData, Invoice, InvoiceAttachmentMeta, PaymentDetails, Reimbursement } from '@/types'
 
 type NewInvoice = Omit<Invoice, 'id' | 'status' | 'createdAt' | 'reimbursementId'>
 type NewExpense = Omit<Expense, 'id' | 'createdAt' | 'reimbursementId'>
@@ -23,7 +23,8 @@ function emptyData(): FinanceData {
 interface FinanceContextValue extends FinanceData {
   loading: boolean
   refresh: () => Promise<void>
-  addInvoice: (invoice: NewInvoice) => Promise<{ invoice: Invoice; duplicate: boolean }>
+  addInvoice: (invoice: NewInvoice, attachmentIds?: string[]) => Promise<{ invoice: Invoice; duplicate: boolean }>
+  uploadAttachment: (file: File) => Promise<InvoiceAttachmentMeta & { deduplicated: boolean }>
   updateInvoice: (id: string, updates: Partial<Invoice>) => Promise<void>
   deleteInvoice: (id: string) => Promise<void>
   addExpense: (expense: NewExpense) => Promise<Expense>
@@ -103,10 +104,16 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
     return result
   }, [refresh])
 
-  const addInvoice = useCallback((input: NewInvoice) => runAndRefresh(() => apiRequest<{ invoice: Invoice; duplicate: boolean }>('/invoices', {
+  const addInvoice = useCallback((input: NewInvoice, attachmentIds?: string[]) => runAndRefresh(() => apiRequest<{ invoice: Invoice; duplicate: boolean }>('/invoices', {
     method: 'POST',
-    body: toInvoicePayload(input),
+    body: { ...toInvoicePayload(input), ...(attachmentIds?.length ? { attachmentIds } : {}) },
   })) as Promise<{ invoice: Invoice; duplicate: boolean }>, [runAndRefresh])
+
+  const uploadAttachment = useCallback(async (file: File) => {
+    const form = new FormData()
+    form.append('file', file, file.name)
+    return apiRequest<InvoiceAttachmentMeta & { deduplicated: boolean }>('/attachments', { method: 'POST', body: form })
+  }, [])
 
   const updateInvoice = useCallback(async (id: string, updates: Partial<Invoice>) => {
     await runAndRefresh(() => apiRequest(`/invoices/${id}`, { method: 'PATCH', body: toInvoicePayload(updates) }))
@@ -177,10 +184,10 @@ export function FinanceProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<FinanceContextValue>(() => ({
     ...visibleData, loading, refresh,
-    addInvoice, updateInvoice, deleteInvoice,
+    addInvoice, uploadAttachment, updateInvoice, deleteInvoice,
     addExpense, updateExpense, deleteExpense,
     addReimbursement, advanceReimbursement, recordPayment, rejectReimbursement, deleteReimbursement, saveSettings,
-  }), [visibleData, loading, refresh, addInvoice, updateInvoice, deleteInvoice, addExpense, updateExpense, deleteExpense, addReimbursement, advanceReimbursement, recordPayment, rejectReimbursement, deleteReimbursement, saveSettings])
+  }), [visibleData, loading, refresh, addInvoice, uploadAttachment, updateInvoice, deleteInvoice, addExpense, updateExpense, deleteExpense, addReimbursement, advanceReimbursement, recordPayment, rejectReimbursement, deleteReimbursement, saveSettings])
 
   return <FinanceContext.Provider value={value}>{children}</FinanceContext.Provider>
 }

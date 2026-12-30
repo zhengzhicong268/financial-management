@@ -6,6 +6,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import path from 'node:path'
+import { rmSync } from 'node:fs'
 
 const root = process.cwd()
 const serverDir = path.join(root, 'server')
@@ -16,6 +17,7 @@ const bootstrapToken = `e2e-token-${randomBytes(24).toString('hex')}`
 const dockerBin = 'E:\\Docker\\Docker\\resources\\bin\\docker.exe'
 const docker = existsSync(dockerBin) ? dockerBin : 'docker'
 const children = []
+const attachmentStorageDir = path.join(root, 'verification', `tmp-attachments-${suffix}`)
 
 function runCmd(cmd, args, opts = {}) {
   const r = spawnSync(cmd, args, { stdio: 'inherit', ...opts })
@@ -57,7 +59,7 @@ try {
   runNode(['node_modules/prisma/build/index.js', 'migrate', 'deploy'], { cwd: serverDir, env: serverEnv })
 
   apiChild = startChild(['dist/main.js'], serverDir, {
-    DATABASE_URL: databaseUrl, PORT: '3001', HOST: '127.0.0.1', BOOTSTRAP_ADMIN_TOKEN: bootstrapToken,
+    DATABASE_URL: databaseUrl, PORT: '3001', HOST: '127.0.0.1', BOOTSTRAP_ADMIN_TOKEN: bootstrapToken, ATTACHMENT_STORAGE_DIR: attachmentStorageDir,
   })
   await waitHttp('http://127.0.0.1:3001/api/v1/health/ready')
   console.log('== 后端就绪，运行 HTTP 账务冒烟测试 ==')
@@ -73,9 +75,13 @@ try {
 } finally {
   for (const child of [webChild, apiChild]) {
     if (child && child.exitCode === null) {
-      try { child.kill('SIGTERM') } catch { /* ignore */ }
+      try {
+        if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore' })
+        else child.kill('SIGTERM')
+      } catch { /* ignore */ }
     }
   }
   await new Promise((r) => setTimeout(r, 1500))
   spawnSync(docker, ['exec', 'mingxi-postgres-dev', 'psql', '-U', 'mingxi', '-d', 'postgres', '-c', `DROP DATABASE IF EXISTS "${dbName}" WITH (FORCE)`], { stdio: 'ignore' })
+  rmSync(attachmentStorageDir, { recursive: true, force: true, maxRetries: 6, retryDelay: 300 })
 }

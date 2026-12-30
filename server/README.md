@@ -18,6 +18,7 @@
 - PostgreSQL 完整初始业务 schema：发票、附件、费用、报销明细与快照、状态历史、线下打款登记、审计、幂等键和修正工单。
 - 第一阶段只支持正数发票/费用，SQL CHECK 约束禁止 `amountCents <= 0`。
 
+- 原始附件上传与读取：`POST /api/v1/attachments`（multipart 字段 `file`，最大 10 MB，支持 PDF/XML/JPG/PNG/WebP/BMP；校验文件魔数、拒绝含 `<!ENTITY`/`<!DOCTYPE` 的 XML、同公司 SHA-256 去重，admin 角色不可上传）和 `GET /api/v1/attachments/:id`（默认 `inline` 预览，`?download=1` 强制下载；员工/人事仅可访问本人上传或关联本人可见发票的附件，其余员工返回 403；附件存储目录默认 `server/storage/attachments`，由 `ATTACHMENT_STORAGE_DIR` 配置且已 Git 忽略）。创建或修改发票时可传 `attachmentIds` 关联。
 - 企业设置：`GET/PATCH /api/v1/company/settings`（读取所有登录角色可用；修改限财务/BOSS/admin）。
 - 发票：`GET/POST /api/v1/invoices`、`PATCH/DELETE /api/v1/invoices/:id`（员工/人事只可见本人上传或关联本人费用的发票；admin 只读）。
 - 费用：`GET/POST /api/v1/expenses`、`PATCH/DELETE /api/v1/expenses/:id`（员工/人事只操作本人费用；已进报销单的费用禁止修改/删除，需先驳回或作废报销单）。
@@ -29,7 +30,7 @@
 ### 尚未实现（不要误当成已完成）
 
 - 数据修正工单的**实际执行器**：当前只支持「创建工单」和「财务/BOSS 复核工单」，不会直接改任何发票、报销或付款记录；前端也尚未提供工单操作页面。
-- 原始发票文件上传与对象存储持久化（当前前端只在浏览器解析票据并保存提取字段与文件名）、病毒扫描、服务端 OCR Worker。
+- S3/MinIO 对象存储驱动、专业杀毒引擎扫描与短时签名外链（当前已实现服务器本地磁盘持久化、文件魔数/XML XXE 校验、SHA-256 去重与权限预览下载）、服务端 OCR Worker。
 - 公网 HTTPS 反向代理部署、分布式登录限流、消息通知与自动备份。
 
 ## 已确认的产品策略
@@ -237,13 +238,13 @@ node scripts/run-fullstack-e2e.mjs
 - `npm run typecheck`、`npm run build`：通过。
 - `npm test`：20 项单元测试通过（含报销状态机与正负金额/税号校验）。
 - `npm run test:db`：4 项真实 PostgreSQL 集成测试全部通过（正数约束、打款唯一、账务全链路状态同步、驳回释放与员工隔离）。
-- 全栈联调编排（`node scripts/run-fullstack-e2e.mjs`）：真实 HTTP 账务冒烟 **45 项断言全部通过**（`API_LEDGER_SMOKE_PASS checks=45`），真实 Playwright 浏览器端到端 **13 组场景全部通过**（`BACKEND_UI_E2E_PASS checks=13`）。
+- 全栈联调编排（`node scripts/run-fullstack-e2e.mjs`）：真实 HTTP 账务冒烟 **57 项断言全部通过**（`API_LEDGER_SMOKE_PASS checks=57`），真实 Playwright 浏览器端到端 **16 组场景全部通过**（`BACKEND_UI_E2E_PASS checks=16`）。
 - 早期骨架测试 `scripts/smoke-api.mjs`（15 项断言）也在一次性空库验证通过。
 
 ## 上线前仍需补齐
 
 - 分布式登录限流（当前骨架尚未启用 Redis 速率限制；内网原型也不能直接把 admin 账号暴露到公网）。
 - MFA、会话空闲过期策略、密码泄露检查和更细的会话设备管理。
-- 对象存储、附件安全扫描与短期签名下载。
+- S3/MinIO 对象存储、专业杀毒扫描与短期签名下载（本地磁盘存储已实现）。
 - 数据修正专用执行器及双人授权规则。
 - 数据库备份、WAL/PITR 与真实恢复演练。

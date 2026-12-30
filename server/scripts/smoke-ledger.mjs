@@ -17,10 +17,11 @@ class Client {
   constructor() { this.cookie = ''; this.csrf = '' }
   async call(method, path, body, extraHeaders = {}) {
     const headers = { ...extraHeaders }
-    if (body !== undefined) headers['content-type'] = 'application/json'
+    const isForm = typeof FormData !== 'undefined' && body instanceof FormData
+    if (body !== undefined && !isForm) headers['content-type'] = 'application/json'
     if (this.cookie) headers.cookie = this.cookie
     if (this.csrf && !['GET', 'HEAD'].includes(method)) headers['x-csrf-token'] = this.csrf
-    const response = await fetch(`${baseURL}/api/v1${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) })
+    const response = await fetch(`${baseURL}/api/v1${path}`, { method, headers, body: body === undefined ? undefined : isForm ? body : JSON.stringify(body) })
     const text = await response.text()
     let json = null
     try { json = text ? JSON.parse(text) : null } catch { /* non-json */ }
@@ -127,5 +128,38 @@ assert((await admin.call('GET', '/invoices')).status === 200, 'admin 无法查�
 assert((await boss.call('PATCH', '/company/settings', { companyName: '明晰E2E测试有限公司', taxId: '91310115MA1K4X8W6P', monthlyBudget: 88888, reminderEnabled: true })).status === 200, 'BOSS 修改企业预算失败')
 assert((await smEmp1.call('GET', '/company/settings')).json.monthlyBudget === 88888, '企业设置未实时共享')
 assert((await smEmp1.call('PATCH', '/company/settings', { companyName: '越权改名公司', taxId: '', monthlyBudget: 0, reminderEnabled: true })).status === 403, '员工可修改企业设置')
+
+// 6. 原始附件上传、SHA-256 去重、魔数拦截、权限下载与发票关联
+const uploadFile = (client, bytes, filename, type) => {
+  const form = new FormData()
+  form.append('file', new Blob([bytes], { type }), filename)
+  return client.call('POST', '/attachments', form)
+}
+const pdfBytes = Buffer.from(`%PDF-1.4
+% smoke attachment ${suffix}
+1 0 obj <<>> endobj
+%%EOF`)
+const up1 = await uploadFile(smEmp1, pdfBytes, `原始附件-${suffix}.pdf`, 'application/pdf')
+assert(up1.status === 201 && up1.json.id, `上传 PDF 附件失败：${up1.text}`)
+const up1Again = await uploadFile(smEmp1, pdfBytes, `重复名字-${suffix}.pdf`, 'application/pdf')
+assert(up1Again.status === 201 && up1Again.json.id === up1.json.id && up1Again.json.deduplicated === true, '相同内容附件未按 SHA-256 去重')
+assert((await uploadFile(smEmp1, Buffer.from('MZ executable fake'), 'evil.pdf', 'application/pdf')).status === 400, '伪装扩展名的假 PDF 未被魔数校验拦截')
+assert((await uploadFile(smEmp1, Buffer.from('<?xml version="1.0"?><!DOCTYPE r [<!ENTITY x SYSTEM "file:///etc/passwd">]><r/>'), 'xxe.xml', 'application/xml')).status === 400, '含 XXE 实体声明的 XML 未被拦截')
+assert((await uploadFile(admin, pdfBytes, 'admin-att.pdf', 'application/pdf')).status === 403, 'admin 可上传业务附件')
+
+const attOther = await uploadFile(smEmp2, Buffer.from(`%PDF-1.4
+other-${suffix}
+%%EOF`), `员工二私有-${suffix}.pdf`, 'application/pdf')
+assert((await smEmp1.call('POST', '/invoices', { number: '66554433', date: '2026-12-29', buyerName: 'A', sellerName: 'B', amount: 20, attachmentIds: [attOther.json.id] })).status === 403, '员工可关联他人私有附件')
+
+const invWithAtt = await smEmp1.call('POST', '/invoices', { number: '55443322', date: '2026-12-29', buyerName: '明晰E2E测试有限公司', sellerName: '带原件供应商', amount: 66.5, attachmentIds: [up1.json.id] })
+assert(invWithAtt.status === 201 && invWithAtt.json.invoice.attachments?.length === 1 && invWithAtt.json.invoice.fileName.includes('原始附件'), `发票未正确关联附件元数据：${invWithAtt.text}`)
+const attId = up1.json.id
+const dlFin = await finance.call('GET', `/attachments/${attId}`)
+assert(dlFin.status === 200 && dlFin.text === pdfBytes.toString('utf8'), '财务下载附件内容与原件不一致')
+assert((await smEmp1.call('GET', `/attachments/${attId}`)).status === 200, '上传者本人无法下载附件')
+assert((await smEmp2.call('GET', `/attachments/${attId}`)).status === 403, '无关联员工可越权下载他人附件')
+assert((await anon.call('GET', `/attachments/${attId}`)).status === 401, '未登录用户可下载附件')
+assert((await admin.call('GET', `/attachments/${attId}`)).status === 200, 'admin 只读核查附件失败')
 
 console.log(`API_LEDGER_SMOKE_PASS checks=${checks} company=${boot.json.company.name} invoice=${invoiceId} paidReimbursement=${rid}`)

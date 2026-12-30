@@ -4,7 +4,7 @@
 
 明晰财务是一款面向个人、自由职业者和小微团队的发票与费用管理应用原型，目标是逐步成长为**手机与 PC 双端可用、数据可自主掌控、能够持续协作的成熟开源财务管理应用**。
 
-当前版本已完成 **React 前端 + NestJS 后端 + PostgreSQL 数据库** 的本机联调：登录、账号权限、发票字段、费用、报销审批与线下打款登记均已保存到真实数据库，并在服务端强制权限隔离；原始发票文件对象存储、公网 HTTPS 部署与银行 API 尚未接入，仍不适合直接作为正式生产账务系统。
+当前版本已完成 **React 前端 + NestJS 后端 + PostgreSQL 数据库** 的本机联调：登录、账号权限、发票字段、费用、报销审批与线下打款登记均已保存到真实数据库，并在服务端强制权限隔离；公网 HTTPS 部署、S3/MinIO 对象存储与银行 API 尚未接入（原始发票文件已支持服务器本地磁盘持久化），仍不适合直接作为正式生产账务系统。
 
 > **当前阶段：本地开发与测试。** 暂不进行公开开源发布，也不通过添加 `LICENSE` 文件授权外部人员使用、复制或分发当前代码。项目成熟后再评估公开范围和许可文本。
 
@@ -145,7 +145,7 @@ Vite 开发端口为 **5173**，已配置 `/api` 代理到 `http://127.0.0.1:300
 | `npm run dev` | 启动前端开发服务器（5173，`/api` 代理到 3000） |
 | `npm run build` | 前端 TypeScript 检查与生产构建 |
 | `npm run lint` | 根目录 ESLint（含前端脚本，后端独立检查） |
-| `npm run test:e2e` | 一键执行一次性测试库 + 后端(3001) + HTTP 冒烟(45 项) + 浏览器 E2E(13 组)，自动清理临时库 |
+| `npm run test:e2e` | 一键执行一次性测试库 + 后端(3001) + HTTP 冒烟(57 项) + 浏览器 E2E(16 组)，自动清理临时库 |
 | `npm run test:parser` | 发票字段解析器单元回归测试（需已安装 `server/` 依赖；仅含虚构数据） |
 | `server/` 下 `npm test` | 后端单元测试（权限、CSRF、密码、报销状态机与金额校验） |
 | `server/` 下 `npm run test:db` | 后端真实 PostgreSQL 集成测试（约束、状态同步、隔离与防重） |
@@ -180,7 +180,7 @@ Vite 开发端口为 **5173**，已配置 `/api` 代理到 `http://127.0.0.1:300
 - 业务数据保存在 PostgreSQL 的 **`mingxi_dev`** 数据库（由 Docker 卷 `mingxi_pgdata` 持久化，容器/电脑重启后不丢）。
 - 前端不再读写 `mingxi-finance-v1` 作为台账来源；首次加载会自动清理旧原型遗留的 `mingxi-current-user-v1` 和 `mingxi-accounts-v1` 明文账号存储。
 - 登录会话是不透明 token，以哈希存数据库，浏览器只持有 HttpOnly Cookie；CSRF token 存于当前标签页 `sessionStorage`。
-- 原始发票附件（PDF/图片本体）**仍未持久上传到服务器**：当前保存的是 OCR/解析并确认后的票面字段、文件名字段与识别原文。跨浏览器/手机登录后共享字段数据，但不能下载原附件。
+- 原始发票附件（PDF/图片/XML）在确认保存时上传到**服务器本地存储目录**（默认 `server/storage/attachments/`，可用环境变量 `ATTACHMENT_STORAGE_DIR` 指定独立磁盘/挂载卷，目录已被 Git 忽略），按公司 SHA-256 去重。发票详情页支持「在线查看」（PDF 内嵌预览、图片直接查看）和「下载原文件」。员工/人事只能下载本人上传或关联到本人可见发票的附件，财务/BOSS/admin 可只读查看本企业附件。
 - 设置页「下载 JSON 备份」只导出当前可见数据副本，不再支持用 JSON 覆盖数据库；误操作处理走数据修正工单设计。
 - 图片 OCR 首次使用通常需联网下载 Tesseract.js 语言模型；OCR 结果不等于税务验真，保存前需人工核对。
 
@@ -189,6 +189,7 @@ Vite 开发端口为 **5173**，已配置 `/api` 代理到 `http://127.0.0.1:300
 后端位于 `server/`（NestJS + Fastify + Prisma + PostgreSQL），详细接口说明见 [`server/README.md`](./server/README.md)。
 
 **已实现并联通前端**：
+- 原始发票附件上传（`POST /api/v1/attachments` multipart）、权限下载/预览（`GET /api/v1/attachments/:id`）、SHA-256 同公司去重、魔数与 XML XXE 校验；
 - 认证会话、一次性 bootstrap、CSRF 防护、Argon2id 密码、会话撤销；
 - 分级账号 CRUD、最后 admin 事务锁、服务端角色与数据范围权限；
 - 企业设置读写、发票 CRUD（软删除、重复票号提示）、费用 CRUD（归属人隔离）；
@@ -197,10 +198,10 @@ Vite 开发端口为 **5173**，已配置 `/api` 代理到 `http://127.0.0.1:300
 
 **尚未实现（不要当成已有功能测试）**：
 - 数据修正工单的前端页面与**实际改账执行器**（当前接口只能提单与复核，不改账）；
-- 原始发票文件对象存储上传、附件预览下载、病毒扫描、服务端 OCR Worker；
+- 附件切换 S3/MinIO 对象存储、杀毒引擎扫描与短时签名外链（当前为服务器本地磁盘存储 + 扩展名白名单/文件魔数/XXE 拦截 + 会话权限下载）、服务端 OCR Worker；
 - 公网 HTTPS 部署、登录限流（Redis）、消息推送、定时备份恢复演练；负数/红字发票仍不支持。
 
-本机环境实测信息：Docker Desktop 位于 `E:\Docker\Docker`（Engine `29.10.2`、Compose `5.8.1`，WSL 数据目录 `E:\Docker\WslData`），开发容器 `mingxi-postgres-dev` 运行 PostgreSQL 16 并映射 `127.0.0.1:5432`。2026-12-29 实测通过：两次迁移部署、类型检查与构建、20 项后端单元测试、4 项真实 PostgreSQL 集成测试、45 项真实 HTTP 账务冒烟断言和 13 组 Playwright 浏览器端到端场景。若拉取镜像遇到 Docker Hub 超时，镜像代理导入方法见 [`server/README.md`](./server/README.md)。
+本机环境实测信息：Docker Desktop 位于 `E:\Docker\Docker`（Engine `29.10.2`、Compose `5.8.1`，WSL 数据目录 `E:\Docker\WslData`），开发容器 `mingxi-postgres-dev` 运行 PostgreSQL 16 并映射 `127.0.0.1:5432`。2026-12-29 实测通过：两次迁移部署、类型检查与构建、20 项后端单元测试、4 项真实 PostgreSQL 集成测试、57 项真实 HTTP 冒烟断言和 16 组 Playwright 浏览器端到端场景（2026-12-30 复核附件链路通过）。若拉取镜像遇到 Docker Hub 超时，镜像代理导入方法见 [`server/README.md`](./server/README.md)。
 
 ## 测试与质量检查
 
@@ -221,8 +222,8 @@ npm run test:e2e
 ```
 
 `npm run test:e2e` 会在 PostgreSQL 容器中创建一次性 `mingxi_e2e_*` 数据库并执行迁移，在本机 `3001` 启动测试后端、`5174` 启动测试前端代理，依次运行：
-1. `server/scripts/smoke-ledger.mjs`：真实 HTTP 冒烟（45 项断言：bootstrap 与登录、CSRF/权限、正负金额与税号校验、员工隔离、报销全链路、防重复打款与防重复入单、驳回释放、admin 只读、企业设置权限）；
-2. `scripts/verify-backend-ui.mjs`：Playwright 浏览器端到端（13 组场景：真实姓名、刷新保持会话、手工录票自动关联费用、报销状态回写、员工并行上下文隔离、BOSS 审批不可打款、财务登记打款后统计精确增加、admin 建号与业务录入被拒提示、无浏览器运行期异常）。
+1. `server/scripts/smoke-ledger.mjs`：真实 HTTP 冒烟（57 项断言：bootstrap 与登录、CSRF/权限、正负金额与税号校验、员工隔离、报销全链路、防重复打款与防重复入单、驳回释放、admin 只读、企业设置权限，以及附件魔数/XXE 拦截、SHA-256 去重、跨员工附件下载隔离）；
+2. `scripts/verify-backend-ui.mjs`：Playwright 浏览器端到端（16 组场景：真实姓名、刷新保持会话、手工录票自动关联费用、报销状态回写、员工并行上下文隔离、BOSS 审批不可打款、财务登记打款后统计精确增加、admin 建号与业务录入被拒提示、真实 PDF 原文件上传持久化与详情页在线预览及下载回环、无浏览器运行期异常）。
 
 测试完成后脚本会自动关闭测试子进程并删除一次性测试库，不触碰 `mingxi_dev` 开发数据。Windows 默认使用 `C:\Program Files\Google\Chrome\Application\chrome.exe`，其他环境可用 `CHROME_PATH` 指定浏览器路径。
 
@@ -264,7 +265,7 @@ npm run test:e2e
 - **权限由服务端强制，但密码强度与账号分发仍需人工管理**：本地预置的 `Mingxi123456` 仅用于本机测试，分享局域网前请修改密码。
 - **OCR 不等于发票验真**：软件不会自动确认发票真伪、税务状态或作废情况。
 - **打款不等于银行付款**：系统只登记线下结果，不连接银行、不扣款、不掌握网银密码或 UKey。
-- **原始附件未持久保存**：跨设备能共享票面字段，但不能下载原文件；正式归档前必须自行保存原始发票文件。
+- **附件存储方式为单机本地磁盘**：原件已可在服务器持久保存并跨设备预览/下载，但多实例横向扩容或异地容灾前应切换为 S3/MinIO 对象存储并定期备份 `ATTACHMENT_STORAGE_DIR` 目录。
 - **生产 admin 与自审批规则**：admin 在服务端不写业务台账（可查看），财务/BOSS 未接资金 API 前允许自审批，详见决策章节。
 
 ## 项目展望

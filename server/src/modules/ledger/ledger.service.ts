@@ -11,6 +11,7 @@ import { PrismaService } from '../../prisma/prisma.service'
 import type { AuthContext } from '../../common/auth.types'
 import { canAccessExpense, canAccessInvoice, canCreateBusinessRecords } from '../../common/permissions'
 import { toJsonValue } from '../../common/json'
+import { serializeAttachmentMeta } from '../attachments/attachments.service'
 import {
   centsToYuan,
   dateOnlyString,
@@ -50,6 +51,7 @@ const invoiceInclude = {
       },
     },
   },
+  attachments: { orderBy: { sortOrder: 'asc' }, include: { attachment: true } },
 } satisfies Prisma.InvoiceInclude
 
 const expenseInclude = {
@@ -78,6 +80,7 @@ function activeInvoiceLinks(invoice: InvoiceWithLinks) {
 
 function serializeInvoice(invoice: InvoiceWithLinks) {
   const derived = deriveInvoiceStatus(activeInvoiceLinks(invoice))
+  const linkedFiles = invoice.attachments.map((link) => serializeAttachmentMeta(link.attachment))
   return {
     id: invoice.id,
     number: invoice.invoiceNumber,
@@ -94,7 +97,8 @@ function serializeInvoice(invoice: InvoiceWithLinks) {
     status: derived.status,
     ...(derived.reimbursementId ? { reimbursementId: derived.reimbursementId } : {}),
     source: fromDbSource(invoice.source),
-    fileName: invoice.fileName,
+    fileName: linkedFiles[0]?.fileName || invoice.fileName,
+    attachments: linkedFiles,
     notes: invoice.notes,
     ...(invoice.rawText ? { rawText: invoice.rawText } : {}),
     createdById: invoice.createdById,
@@ -252,6 +256,22 @@ export class LedgerService {
 
   // -------------------- 发票 --------------------
 
+  private async validateAttachmentIds(db: DbOrTx, auth: AuthContext, attachmentIds: string[]) {
+    const uniqueIds = [...new Set(attachmentIds)]
+    if (!uniqueIds.length) return uniqueIds
+    const rows = await db.attachment.findMany({
+      where: { id: { in: uniqueIds }, companyId: auth.companyId, uploadStatus: 'uploaded', deletedAt: null },
+    })
+    if (rows.length !== uniqueIds.length) {
+      throw new BadRequestException({ code: 'ATTACHMENT_LINK_INVALID', message: '部分附件不存在、未完成上传或不属于当前公司' })
+    }
+    const canUseOthers = isApproverRole(auth.role)
+    if (rows.some((row) => row.uploadedById !== auth.userId && !canUseOthers)) {
+      throw new ForbiddenException({ code: 'ATTACHMENT_LINK_DENIED', message: '只能关联本人上传的附件' })
+    }
+    return uniqueIds
+  }
+
   async listInvoices(auth: AuthContext) {
     const scope = ['finance', 'boss', 'admin'].includes(auth.role)
       ? {}
@@ -276,6 +296,10 @@ export class LedgerService {
       select: { id: true },
     })
     const created = await this.prisma.$transaction(async (tx) => {
+      const validAttachmentIds = await this.validateAttachmentIds(tx, auth, input.attachmentIds || [])
+      const firstFile = validAttachmentIds.length
+        ? await tx.attachment.findUnique({ where: { id: validAttachmentIds[0] }, select: { originalFilename: true } })
+        : null
       const row = await tx.invoice.create({
         data: {
           companyId: auth.companyId,
@@ -291,10 +315,13 @@ export class LedgerService {
           taxAmountCents: yuanToCents(input.taxAmount ?? 0),
           category: input.category,
           notes: input.notes,
-          fileName: input.fileName,
+          fileName: firstFile?.originalFilename || input.fileName,
           rawText: input.rawText ?? null,
           source: toDbSource(input.source),
           createdById: auth.userId,
+          ...(validAttachmentIds.length
+            ? { attachments: { create: validAttachmentIds.map((attachmentId, index) => ({ attachmentId, sortOrder: index })) } }
+            : {}),
         },
         include: invoiceInclude,
       })
@@ -314,7 +341,15 @@ export class LedgerService {
     if (deriveInvoiceStatus(activeInvoiceLinks(current)).reimbursementId) {
       throw new ConflictException({ code: 'INVOICE_IN_REIMBURSEMENT', message: '发票已关联报销单，请先驳回或删除对应报销单后再修改' })
     }
-    const updated = await this.prisma.invoice.update({
+    const updated = await this.prisma.$transaction(async (tx) => {
+      if (input.attachmentIds !== undefined) {
+        const validAttachmentIds = await this.validateAttachmentIds(tx, auth, input.attachmentIds)
+        await tx.invoiceAttachment.deleteMany({ where: { invoiceId: id } })
+        if (validAttachmentIds.length) {
+          await tx.invoiceAttachment.createMany({ data: validAttachmentIds.map((attachmentId, index) => ({ invoiceId: id, attachmentId, sortOrder: index })) })
+        }
+      }
+      return tx.invoice.update({
       where: { id: current.id },
       data: {
         ...(input.number !== undefined ? { invoiceNumber: input.number } : {}),
@@ -335,6 +370,7 @@ export class LedgerService {
         version: { increment: 1 },
       },
       include: invoiceInclude,
+      })
     })
     await this.audit(this.prisma, auth, 'invoice.update', 'Invoice', id, { amount: centsToYuan(current.amountCents), number: current.invoiceNumber }, { amount: centsToYuan(updated.amountCents), number: updated.invoiceNumber }, requestId)
     return serializeInvoice(updated)
