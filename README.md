@@ -133,6 +133,27 @@
 
 详细手动测试步骤和初始金额参照见 **[《手动自测指南》](./MANUAL_TEST_GUIDE.md)**。
 
+### 本地一键备份与安全恢复（已内置兜底）
+
+备份包含公司财务与账号数据，输出目录 `backups/` 已加入 `.gitignore`，**切勿手动 `git add backups/` 上传**。
+
+- **一键备份**（无需停后端或前端，PostgreSQL `pg_dump` 一致性快照不影响线上读写）：
+  - 双击项目根目录的 `backup-mingxi.bat`，或在 `app/` 下运行 `npm run backup:local`。
+  - 每次生成 `backups/mingxi-backup-YYYYMMDD-HHmmss-备注.tar.gz` + 同名 `.sha256` 校验文件，包内含自定义格式 `database.dump`、`manifest.json`（生成时间、代码版本、各表有效行数、每个附件的大小与 SHA-256，**绝不写入数据库密码**）以及 `attachments/` 附件目录副本；生成后会用 `pg_restore --list` 和 `tar -tzf` 双重自检。
+  - 常用参数：`npm run backup:local -- --label before-migration`（文件名加备注）、`--out D:\MyBackups`（指定目录）、`--keep 14`（仅保留最近 14 份标准备份，默认 14；`0` 不清理）。
+- **恢复（默认干跑预检，绝不误覆盖）**：
+  1. **先干跑看计划**：`npm run restore:local -- --file backups/xxx.tar.gz`（不带 `--yes` 时只校验压缩包与内部文件的 SHA-256、打印将恢复到哪个库及行数统计，**不改任何数据**）。
+  2. **正式恢复**：确认后在命令末尾加 `--yes`，如 `npm run restore:local -- --file backups/xxx.tar.gz --yes`。
+- **恢复安全设计**：
+  - 若目标库已存在且有数据表，覆盖前**自动在 `backups/` 生成一份 `mingxi-pre-restore-*.tar.gz` 兜底备份**（属于后悔药，永远不会被 `--keep` 自动清理）。
+  - 采用「终止连接 → 删除并重建目标数据库 → `pg_restore --exit-on-error`」彻底还原，恢复后自动逐表核对行数与 `manifest.json` 一致；若默认库恢复完成会自动检测 3000 后端健康状态（Prisma 连接池会自动重连）。
+  - **附件合并而非覆盖删除**：把备份里的附件补回缺失位置，同哈希文件跳过，本地被篡改的文件自动修复，**绝不删除备份之后新上传的附件文件**（可用 `--no-attachments` 只恢复数据库）。
+  - 防呆：禁止恢复到 `postgres`/`template0`/`template1` 系统库；压缩包哈希或内部 dump/附件哈希不一致会在动库前直接拒绝；归档内路径做防目录穿越检查。
+  - 支持恢复到**另一个全新库名**做演练：`npm run restore:local -- --file backups/xxx.tar.gz --db mingxi_restore_drill --yes`，验证无误后再决定切换。
+- **每日自动备份（可选）**：手动运行一次注册脚本即可加入 Windows 计划任务（不会自动注册）：
+  `powershell -ExecutionPolicy Bypass -File .\scripts\register-daily-backup.ps1 -Time "03:00"`（卸载：`Unregister-ScheduledTask -TaskName "MingxiDailyBackup" -Confirm:$false`）。
+- **备份恢复自动化自测**：`npm run test:backup` 会在临时库和临时附件目录里完整验证「迁移种子 → 备份 → 篡改 → 干跑不改库 → 正式恢复（含兜底备份与附件合并修复） → 跨库演练恢复 → 篡改包哈希拦截 → 保留策略不删兜底包」，测完自动清理临时库与文件。
+
 ### 从零手动启动（换机器或排查时）
 
 ```bash
@@ -233,7 +254,7 @@ Vite 开发端口为 **5173**，已配置 `/api` 代理到 `http://127.0.0.1:300
 
 **尚未实现（不要当成已有功能测试）**：
 - 附件切换 S3/MinIO 对象存储、杀毒引擎扫描与短时签名外链（当前为服务器本地磁盘存储 + 扩展名白名单/文件魔数/XXE 拦截 + 会话权限下载）、服务端 OCR Worker；
-- 公网 HTTPS 部署、登录限流（Redis）、消息推送、定时备份恢复演练；负数/红字发票仍不支持。
+- 公网 HTTPS 部署、登录限流（Redis）、消息推送、异地容灾自动同步与跨机房备份；负数/红字发票仍不支持（本机与计划任务备份、恢复演练已实现）。
 
 本机环境实测信息：Docker Desktop 位于 `E:\Docker\Docker`（Engine `29.10.2`、Compose `5.8.1`，WSL 数据目录 `E:\Docker\WslData`），开发容器 `mingxi-postgres-dev` 运行 PostgreSQL 16 并映射 `127.0.0.1:5432`。2026-12-29 实测通过：两次迁移部署、类型检查与构建、22 项后端单元测试、4 项真实 PostgreSQL 集成测试、149 项真实 HTTP 冒烟断言和 41 组 Playwright 浏览器端到端场景（2026-12-30 复核密码最少 6 位含大小写规则、密码显示开关与注册申请人审批通过）（2026-12-30 复核附件与 CSRF 会话恢复链路通过）。若拉取镜像遇到 Docker Hub 超时，镜像代理导入方法见 [`server/README.md`](./server/README.md)。
 
@@ -316,7 +337,7 @@ npm run test:e2e
 - 使用成熟的密码哈希或 OAuth/OIDC 登录，增加找回密码、会话失效、离职停用和双因素认证。
 - 将员工、财务、BOSS、管理员等权限放到服务端强制校验，增加数据租户与部门隔离。
 - 增加附件加密、短时有效的下载地址、病毒扫描、传输加密和安全响应头。
-- 增加不可抵赖的操作日志、数据库定时备份、异地备份与恢复演练。
+- 增加不可抵赖的防篡改审计链、异地容灾备份与定期恢复演练（本机定时备份与安全恢复脚本已支持）。
 - 支持手机远程上传、PC 集中处理以及跨设备数据同步。
 
 ### 阶段二：手机与 PC 双端体验成熟化

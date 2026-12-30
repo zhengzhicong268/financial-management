@@ -9,6 +9,9 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "test:e2e": "node scripts/run-fullstack-e2e.mjs",
+    "backup:local": "node scripts/backup-local.mjs",
+    "restore:local": "node scripts/restore-local.mjs",
+    "test:backup": "node scripts/test-backup-restore.mjs",
     "test:parser": "node ./server/node_modules/tsx/dist/cli.mjs --test scripts/test-invoice-parser.ts"
   },
   "dependencies": {

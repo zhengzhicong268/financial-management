@@ -23,8 +23,9 @@ dist-ssr
 *.sln
 *.sw?
 
-# Local verification artifacts
+# Local verification artifacts & backups (contain sensitive business data)
 verification/
+backups/
 
 # Private invoice samples, ground truth, and local accuracy reports
 test-data/invoice-samples/files/

@@ -214,6 +214,18 @@
 4. **重复执行保护**：已执行（`EXECUTED`）的工单卡片上不再有执行按钮；直接调接口重复执行返回 409 `REPAIR_ALREADY_EXECUTED`。
 5. **修改金额字段与撤销打款登记**：「修改费用账务字段」可直接编辑金额/用途/日期等（已入报销单不可改）；「撤销错误打款登记」会把已报销单回退为「待打款」，关联发票状态自动变回「报销中」，财务随后可以更正流水号重新点「登记已打款」。
 
+### 场景 15：本地备份与恢复（改账/多人测试前兜底，本次新增）
+1. **手动备份一次**：
+   - 双击项目根目录的 `backup-mingxi.bat`（或在 `app/` 下运行 `npm run backup:local`）。
+   - 看到绿色/带勾提示 `✔ 备份完成：...\backups\mingxi-backup-....tar.gz` 后，到 `app/backups/` 目录能看到 `.tar.gz` 和对应的 `.sha256` 两个文件。这个目录已被 Git 忽略，不会传到 Gitee。
+2. **恢复前预检（不会改数据）**：
+   - 运行 `npm run restore:local -- --file backups/你的文件名.tar.gz`（注意**不加 `--yes`**）。
+   - 会打印 `MODE=DRY_RUN` 和备份时间、行数统计，提示未修改任何数据。你的系统照常运行不受影响。
+3. **正式恢复**（确认你确实想回到备份时间点再做）：
+   - 在同一命令末尾加 `--yes` 运行。恢复前系统会**自动**先给当前 `mingxi_dev` 做一份 `mingxi-pre-restore-*.tar.gz` 兜底备份（万一恢复错了还能用这份包恢复回来）。
+   - 恢复完成后，刷新网页（`Ctrl+F5`）即可看到数据回到备份时点；附件文件只会补齐缺失，不会删除你备份后新上传的发票原件。
+4. **一键自动化自测（不碰真实数据）**：运行 `npm run test:backup`，约 1 分钟内自动建临时库测完 7 类场景并打印 `BACKUP_RESTORE_TEST_PASS`。
+
 ---
 
 ## 五、自动化测试（可自己一键重跑）
@@ -229,6 +241,7 @@ node scripts/run-fullstack-e2e.mjs
 cd server
 npm test
 npm run test:db
+npm run test:backup # 备份与恢复专项自测（仅临时库）
 ```
 
 旧的 `scripts/verify.mjs`、`verify-auth.mjs`、`verify-accounts.mjs`、`acceptance-extended.mjs` 和 `TEST_CHECKLIST.md` 中的 `123456`/localStorage 步骤仅对应历史原型，已停用并加了明确提示。
