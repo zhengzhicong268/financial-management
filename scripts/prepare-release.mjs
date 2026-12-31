@@ -156,17 +156,17 @@ const notes = [
 ].join('\n')
 fs.writeFileSync(path.join(releaseDir, 'RELEASE_NOTES.md'), `${notes}\n`, 'utf8')
 
-const shaLines = fs.readdirSync(releaseDir).filter((name) => name !== 'SHA256SUMS.txt').sort().map((name) => `${sha256File(path.join(releaseDir, name))}  ${name}`)
-fs.writeFileSync(path.join(releaseDir, 'SHA256SUMS.txt'), `${shaLines.join('\n')}\n`, 'utf8')
-
+const mainDeliverables = fs.readdirSync(releaseDir).filter((name) => name !== 'SHA256SUMS.txt' && name !== 'release-check.json').sort()
 const check = {
   version, tag, commit: headCommit, builtAt: new Date().toISOString(),
   defaultServerUrlEmbedded: '',
   keystoreFileName: path.basename(prodKeystorePath),
   certSha256,
-  artifacts: Object.fromEntries(fs.readdirSync(releaseDir).map((name) => [name, sha256File(path.join(releaseDir, name))])),
+  artifacts: Object.fromEntries(mainDeliverables.map((name) => [name, sha256File(path.join(releaseDir, name))])),
 }
 fs.writeFileSync(path.join(releaseDir, 'release-check.json'), `${JSON.stringify(check, null, 2)}\n`, 'utf8')
+const shaLines = fs.readdirSync(releaseDir).filter((name) => name !== 'SHA256SUMS.txt').sort().map((name) => `${sha256File(path.join(releaseDir, name))}  ${name}`)
+fs.writeFileSync(path.join(releaseDir, 'SHA256SUMS.txt'), `${shaLines.join('\n')}\n`, 'utf8')
 
 console.log(`\nRELEASE_PREPARE_PASS version=${version} dir=${releaseDir}`)
 console.log(`SHA256SUMS：\n${shaLines.join('\n')}`)
