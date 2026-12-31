@@ -77,14 +77,14 @@
 - 预算预警与超支通知只推送给财务/BOSS 与对应启用部门管理层（同周期同级别去重），普通员工、非管理层人事和 admin 不收到；通知读取按当前权限复核标题、正文、未读数与跳转链接，撤权即隐藏。
 - 部门预算执行趋势（12 个月预算与实际）、月度环比（1 月跨年至上年 12 月）与同比（零基期返回 null）和年度累计同比已实现；部门管理层仅见本部门序列。`/budgets/export` 导出两个工作表并直接复用趋势接口的权限范围过滤行；项目预算汇总与凭证导出仍限 `finance/boss`（项目排行未向部门管理层开放，避免越过显式授权）。
 
-### M4：首个正式发行候选（本地构建与检查已就绪，公开发布待确认）
+### M4：首个正式发行候选（已发布 v1.0.0-rc.1 Pre-Release）
 
 - 私有漏洞报告渠道：GitHub Private Vulnerability Reporting 已开启（API 核实 `enabled: true`），`SECURITY.md` 写明直达链接与 Gitee 私下渠道。
 - Android 正式 keystore 与高强度密码：独立正式证书 `mingxi-release-prod.jks`（RSA 3072）已生成并与原测试 keystore 分开存放；随机高强度密码保存在 Git 忽略的 `signing-release.local`（需用户离线备份）；`--release` 构建强制拒绝默认密码和少于 16 位密码。
 - 第三方许可证清单：`npm run notices`（`scripts/generate-third-party-notices.mjs`）自动遍历前后端与 Electron 运行时依赖生成 `THIRD_PARTY_NOTICES.txt`，随 APK assets、Windows asar 和源码 zip 附带。
 - 包内服务器地址检查：两端 release 包预填地址默认留空（首次启动进服务器设置页），在打包过程中直接解包成品 APK 与 `app.asar` 复核 `default-server-url.txt` 不含私有局域网 IP 且许可证文件齐全（`test:release` 单测同步覆盖）。
 - 重新构建的 `1.0.0-rc.1` EXE（NSIS，未做商业证书签名）与 APK（正式证书签名）已在 `downloads/release-v1.0.0-rc.1/` 生成，附 `SHA256SUMS.txt`、`RELEASE_NOTES.md` 与源码 zip；本地 `/api/v1/downloads/*` 与新版清单同步更新并通过 HTTP 下载哈希回环核验。
-- 许可证与对外文案继续统一使用 Source-Available（MIT with No-Claude Restriction），不标注标准 MIT 或 OSI 开源。**剩余动作**：在用户确认后打标签 `v1.0.0-rc.1` 并在 Gitee/GitHub 创建公开 Release 上传附件（标签推送前需确认标签对应提交与 `release-check.json` 中 commit 一致）。
+- 许可证与对外文案继续统一使用 Source-Available（MIT with No-Claude Restriction），不标注标准 MIT 或 OSI 开源。**公开发布已完成**：标签 `v1.0.0-rc.1` 指向提交 `475027dcaf46e6a2b1af3df75bf3da36feec78d2`（与重新生成的 `release-check.json` 中 `commit` 一致），Gitee（Release ID `1553420`）与 GitHub 均已创建公开 Pre-Release 并上传 EXE、APK、源码 zip、`SHA256SUMS.txt` 与 `RELEASE_NOTES.md`；提交 `475027d` 的 GitHub CI 检查为 `success`。
 
 ## 5. 双仓与 CI 推进顺序
 
