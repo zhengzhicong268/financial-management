@@ -100,7 +100,6 @@ const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
 const windowsFileName = manifest.packages.windows.fileName
 
 const releaseDir = path.join(downloadsDir, `release-${tag}`)
-fs.rmSync(releaseDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 })
 fs.mkdirSync(releaseDir, { recursive: true })
 
 const apkAssetName = `mingxi-finance-${version}-android.apk`
