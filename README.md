@@ -678,6 +678,17 @@ npm run build
 npm run check:opensource   # 敏感信息、密钥、大文件及许可证条款完整性检查
 ```
 
+安全漏洞请通过 **GitHub 私密漏洞报告**提交（已在仓库开启 Private Vulnerability Reporting）：详见 [`SECURITY.md`](./SECURITY.md)，直达入口为 `https://github.com/zhengzhicong268/financial-management/security/advisories/new`，请勿在公开 Issue 披露漏洞细节。
+
+### 正式发行候选构建（M4）
+
+- `npm run notices`：遍历前端、后端与 Electron 运行时依赖生成 `THIRD_PARTY_NOTICES.txt`（第三方许可证原文按文本去重归类，不影响本项目自有代码的 Source-Available 许可声明）。
+- `npm run test:release`：校验 release 模式下的私网/局域网服务器地址拦截规则。
+- `npm run release:prepare`（可用 `MINGXI_APP_VERSION` 指定版本，默认 `1.0.0-rc.1`）：
+  - 自动使用独立的正式 Android 签名证书（`packaging/android/keystore/mingxi-release-prod.jks`，不覆盖原测试 keystore）与高强度随机密码签名 APK；密码保存在同目录且已被 Git 忽略的 `signing-release.local`，**请务必离线备份**。
+  - `--release` 模式下两端安装包**默认不预填任何服务器地址**（首次启动进入服务器地址填写页），显式传入 `192.168.*`／`10.*`／`172.16-31.*` 等私网地址会直接拒绝构建；打包时还会直接解包成品 APK 和 `app.asar` 复核地址与 `THIRD_PARTY_NOTICES.txt`。
+  - 输出签名后的 APK、NSIS Windows 安装包（未使用商业 OV/EV 证书签名）、`git archive` 源码 zip（注入第三方许可证清单并二次检查无敏感文件）、`RELEASE_NOTES.md` 和 `SHA256SUMS.txt` 到 `downloads/release-v<版本>/`。
+
 ### 许可证说明：MIT License with No-Claude Restriction
 
 本软件依据自定义许可证授权使用，SPDX 自定义许可证标识为 `LicenseRef-MIT-No-Claude`。以下内容为条款要点说明，仅供阅读参考；具有约束力的完整法律文本以根目录 [`LICENSE`](./LICENSE) 为准。

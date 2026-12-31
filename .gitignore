@@ -51,3 +51,6 @@ packaging/electron/icon.ico
 packaging/electron/default-server-url.txt
 packaging/android/assets/
 packaging/electron/client-build.json
+THIRD_PARTY_NOTICES.txt
+packaging/electron/THIRD_PARTY_NOTICES.txt
+packaging/android/signing*.local

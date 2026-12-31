@@ -77,11 +77,14 @@
 - 预算预警与超支通知只推送给财务/BOSS 与对应启用部门管理层（同周期同级别去重），普通员工、非管理层人事和 admin 不收到；通知读取按当前权限复核标题、正文、未读数与跳转链接，撤权即隐藏。
 - 部门预算执行趋势（12 个月预算与实际）、月度环比（1 月跨年至上年 12 月）与同比（零基期返回 null）和年度累计同比已实现；部门管理层仅见本部门序列。`/budgets/export` 导出两个工作表并直接复用趋势接口的权限范围过滤行；项目预算汇总与凭证导出仍限 `finance/boss`（项目排行未向部门管理层开放，避免越过显式授权）。
 
-### M4：首个正式发行候选
+### M4：首个正式发行候选（本地构建与检查已就绪，公开发布待确认）
 
-- 私有漏洞报告渠道、Android 正式 keystore 与高强度密码、第三方许可证清单、Windows／Android 包内服务器地址检查全部就绪。
-- 重新构建包含最新权限和多级审批功能的 EXE、APK，生成 SHA-256 校验值，再发布 GitHub/Gitee Release。
-- 许可证与对外文案继续统一使用 Source-Available，不标注标准 MIT 或 OSI 开源。
+- 私有漏洞报告渠道：GitHub Private Vulnerability Reporting 已开启（API 核实 `enabled: true`），`SECURITY.md` 写明直达链接与 Gitee 私下渠道。
+- Android 正式 keystore 与高强度密码：独立正式证书 `mingxi-release-prod.jks`（RSA 3072）已生成并与原测试 keystore 分开存放；随机高强度密码保存在 Git 忽略的 `signing-release.local`（需用户离线备份）；`--release` 构建强制拒绝默认密码和少于 16 位密码。
+- 第三方许可证清单：`npm run notices`（`scripts/generate-third-party-notices.mjs`）自动遍历前后端与 Electron 运行时依赖生成 `THIRD_PARTY_NOTICES.txt`，随 APK assets、Windows asar 和源码 zip 附带。
+- 包内服务器地址检查：两端 release 包预填地址默认留空（首次启动进服务器设置页），在打包过程中直接解包成品 APK 与 `app.asar` 复核 `default-server-url.txt` 不含私有局域网 IP 且许可证文件齐全（`test:release` 单测同步覆盖）。
+- 重新构建的 `1.0.0-rc.1` EXE（NSIS，未做商业证书签名）与 APK（正式证书签名）已在 `downloads/release-v1.0.0-rc.1/` 生成，附 `SHA256SUMS.txt`、`RELEASE_NOTES.md` 与源码 zip；本地 `/api/v1/downloads/*` 与新版清单同步更新并通过 HTTP 下载哈希回环核验。
+- 许可证与对外文案继续统一使用 Source-Available（MIT with No-Claude Restriction），不标注标准 MIT 或 OSI 开源。**剩余动作**：在用户确认后打标签 `v1.0.0-rc.1` 并在 Gitee/GitHub 创建公开 Release 上传附件（标签推送前需确认标签对应提交与 `release-check.json` 中 commit 一致）。
 
 ## 5. 双仓与 CI 推进顺序
 
@@ -90,9 +93,8 @@
 - CI 工作流支持 `push`、Pull Request 和手动 `workflow_dispatch`。通过 GitHub Git Data API 移动引用而未自动产生 push 工作流时，使用手动触发对最新 `master` 补跑。若多个工作流长时间均未分配运行器，再检查仓库 Actions 设置、账号 Actions 用量／账单限制及 GitHub 托管运行器状态；必要时在确认仓库权限后取消旧排队任务。
 - 在 GitHub 托管运行器结果返回前，以本地 `npm run lint`、`npm run build`、后端构建／单测、`npm run test:e2e` 和 `npm run check:opensource` 作为合并与推送门槛。
 
-## 6. 建议立即执行的下一批任务（M4 发行候选起点）
+## 6. 建议立即执行的下一批任务（正式发布确认）
 
-1. 项目预算汇总与项目排行默认仍仅 `finance/boss` 可见；若未来要向部门管理层开放「本部门项目排行」，须新增显式授权开关与独立的数据过滤，不能直接复用部门预算查看权限。
-2. 私有漏洞报告渠道（SECURITY.md 与私密联系方式）、Android 正式 keystore 与高强度密码、第三方许可证清单生成与校验、Windows／Android 包内服务器地址检查。
-3. 重新构建包含部门预算 M1–M3 全部能力的 EXE／APK，生成 SHA-256 校验值，并确认 GitHub Actions 两个任务全绿后再发布 GitHub/Gitee Release。
-4. 许可证与对外文案继续统一使用 Source-Available（MIT with No-Claude Restriction），不标注标准 MIT 或 OSI 开源。
+1. 用户离线备份正式 Android keystore（`packaging/android/keystore/mingxi-release-prod.jks`）及密码文件（`packaging/android/keystore/signing-release.local`）到密码管理器或离线介质。
+2. 确认 RC 版本号（当前默认 `1.0.0-rc.1`）并确认是否现在打标签 `v1.0.0-rc.1` 推送双仓、在 Gitee 与 GitHub 创建公开 Pre-Release / Release 并上传 `downloads/release-v1.0.0-rc.1/` 下的 APK、EXE、源码 zip 与 `SHA256SUMS.txt`（标签对应提交须与 `release-check.json` 中 `commit` 一致；正式对外文案须声明 Source-Available、Windows 安装包未做商业代码签名、Android 旧测试签名包需卸载重装）。
+3. 若未来要向部门管理层开放「本部门项目排行」，须新增显式授权开关与独立的数据过滤（项目预算汇总当前仍仅 `finance/boss` 可见）。

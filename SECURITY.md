@@ -8,9 +8,9 @@
 
 **请不要在公开 Issue、公开评论区或群聊中披露未修复的安全漏洞细节**（如越权读取发票、CSRF 绕过、SQL 注入、会话伪造、附件路径穿越等）。
 
-- 请优先使用代码托管平台提供的**私密漏洞报告**入口（如对应平台已启用）：
-  - GitHub 镜像仓库（如已同步启用）：仓库 `Security` → `Report a vulnerability`。
-  - Gitee 主仓库：通过 Gitee 私信联系仓库所有者（`earth-swimming-sharks`）或在 Issue 中仅留言「有安全漏洞需私下沟通」，不要在公开 Issue 里写复现步骤。
+- 请优先使用代码托管平台提供的**私密漏洞报告**入口：
+  - GitHub 仓库（已启用 Private Vulnerability Reporting）：进入仓库 `Security` → `Advisories` → `Report a vulnerability`，或直接打开 `https://github.com/zhengzhicong268/financial-management/security/advisories/new` 私密提交。
+  - Gitee 主仓库：通过 Gitee 私信联系仓库所有者（`earth-swimming-sharks`），或在 Issue 中仅留言「有安全漏洞需私下沟通」，不要在公开 Issue 里写复现步骤。
 - 报告内容建议包含：受影响版本/commit、受影响接口或页面、前置角色权限、最小复现步骤、可能造成的账务或数据泄露影响。
 - 维护者收到报告后会先确认与复现，完成修复并在发布后视情况公开致谢（如报告者愿意）。
 

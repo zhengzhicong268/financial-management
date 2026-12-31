@@ -21,7 +21,8 @@
       "setup.html",
       "icon.ico",
       "default-server-url.txt",
-      "client-build.json"
+      "client-build.json",
+      "THIRD_PARTY_NOTICES.txt"
     ],
     "directories": {
       "output": "../../downloads"

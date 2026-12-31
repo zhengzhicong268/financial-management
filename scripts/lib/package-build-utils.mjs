@@ -75,10 +75,36 @@ export function createBuildId(version) {
   return `${version}.${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`
 }
 
+export function isReleaseBuild() {
+  return process.argv.includes('--release') || process.env.MINGXI_RELEASE === '1'
+}
+
+export function isPrivateLanUrl(value) {
+  const raw = String(value || '').trim()
+  if (!raw) return false
+  let hostname = ''
+  try {
+    hostname = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`).hostname.replace(/^\[|\]$/g, '')
+  } catch {
+    return true
+  }
+  if (hostname === 'localhost' || hostname.endsWith('.local') || hostname === '::1') return true
+  const m = hostname.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/)
+  if (!m) return false
+  const [, a, b] = m.map(Number)
+  return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254)
+}
+
 export function getDefaultServerUrl() {
   const idx = process.argv.indexOf('--server-url')
-  if (idx >= 0 && process.argv[idx + 1]) return process.argv[idx + 1].replace(/\/$/, '')
-  if (process.env.DEFAULT_SERVER_URL?.trim()) return process.env.DEFAULT_SERVER_URL.trim().replace(/\/$/, '')
+  const explicit = (idx >= 0 && process.argv[idx + 1]) ? process.argv[idx + 1].trim() : (process.env.DEFAULT_SERVER_URL?.trim() || '')
+  if (isReleaseBuild()) {
+    if (explicit && isPrivateLanUrl(explicit)) {
+      throw new Error(`公开发布构建不能预填私有局域网/本机回环地址（当前值：${explicit}）。请使用公网域名或不传 --server-url。`)
+    }
+    return explicit.replace(/\/$/, '')
+  }
+  if (explicit) return explicit.replace(/\/$/, '')
   return `https://${getLanIPv4()}:3443`
 }
 

@@ -43,8 +43,12 @@
 
 1. **确认著作权人署名主体**：`LICENSE` 当前版权署名为 `Copyright (c) 2026 遁地鲨鱼 (MingXI)`。如需变更为真实姓名或法人主体全称，应在公开前修改 `LICENSE` 并提交至主分支。
 2. **明确商标与品牌使用边界**：许可证仅授予代码著作权许可，不包含商标权授权。建议在 README 载明：未经著作权人许可，二次分发版本或商业部署不得以「明晰财务官方」名义进行宣传或暗示官方背书（经重命名的衍生分支不在此限）。
-3. **配置正式的安全漏洞报告渠道**：在 `SECURITY.md` 与 README 中填写维护者正式联系邮箱，或确认代码托管平台已启用私密漏洞报告（Private Vulnerability Reporting）功能。
-4. **Android 发布签名证书配置**：签名目录 `packaging/android/keystore/` 已加入 `.gitignore`。正式对外提供 APK 下载前，须使用正式签名证书（keystore）与高强度密码完成签名（不得以默认密码 `mingxi-local-123456` 签名的测试包作为正式发行版），并对签名证书进行离线备份——签名证书丢失将导致已安装用户无法覆盖升级。同时检查 Windows 安装包内 `default-server-url.txt` 未写入私有局域网 IP。
+3. **配置正式的安全漏洞报告渠道**：**已落实**——GitHub 仓库 Private Vulnerability Reporting 已开启（`enabled: true`），`SECURITY.md` 已写明直达私密提交入口（`https://github.com/zhengzhicong268/financial-management/security/advisories/new`）与 Gitee 私信渠道。
+4. **Android 发布签名证书与包内地址检查**：
+   - 签名目录 `packaging/android/keystore/` 已加入 `.gitignore`。项目已支持 `npm run release:prepare`（`scripts/prepare-release.mjs`）一键生成独立正式签名证书 `mingxi-release-prod.jks`（RSA 3072、有效期 30 年）并签发 `--release` 模式包，**不会覆盖原有测试 keystore**；高强度密码保存在同目录已被 Git 忽略的 `signing-release.local`，构建前还会读取并自检密码长度与非默认值。**密码文件与证书务必离线备份**（如存入密码管理器），丢失后无法覆盖升级已安装用户。
+   - `--release` 模式强制校验：`ANDROID_KEYSTORE_PASS` 不得为默认测试密码 `mingxi-local-123456` 且长度不少于 16 位；`default-server-url.txt` **默认为空**（客户端首次启动进入服务器地址填写页，回环地址 `127.0.0.1` 不写入预填），显式 `--server-url` / `DEFAULT_SERVER_URL` 传入 `192.168.*`、`10.*`、`172.16-31.*` 等私有地址会直接报错拒绝构建（`npm run test:release` 覆盖）。
+   - 两个打包脚本都会在成品内部解包复核 `default-server-url.txt` 无私网 IP 且附带 `THIRD_PARTY_NOTICES.txt`（`npm run notices` 生成，按许可证文本去重归类）；发行目录 `downloads/release-<tag>/` 还会生成源码 zip、`SHA256SUMS.txt` 和 `RELEASE_NOTES.md`。
+   - Windows NSIS 安装包当前未使用商业 OV/EV 代码签名证书（SmartScreen 可能提示未知发布者），对外发布时应在 Release 说明中如实注明并提供 SHA-256 校验。
 5. **重跑全量验证与合规扫描**：
    ```bash
    npm run check:opensource

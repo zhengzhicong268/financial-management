@@ -1,7 +1,9 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { projectRoot, downloadsDir, createBuildId, getDefaultServerUrl, run, runCapture, sha256File, updatePackageManifest } from './lib/package-build-utils.mjs'
+import { unzipSync } from 'fflate'
+import { generateThirdPartyNotices } from './generate-third-party-notices.mjs'
+import { projectRoot, downloadsDir, createBuildId, getDefaultServerUrl, isReleaseBuild, isPrivateLanUrl, run, runCapture, sha256File, updatePackageManifest } from './lib/package-build-utils.mjs'
 
 const APP_VERSION = process.env.MINGXI_APP_VERSION || '1.0.0'
 const VERSION_CODE = Number(process.env.MINGXI_ANDROID_VERSION_CODE || '1')
@@ -66,7 +68,8 @@ const buildId = createBuildId(APP_VERSION)
 const defaultServerUrl = getDefaultServerUrl()
 fs.writeFileSync(path.join(assetsDir, 'default-server-url.txt'), `${defaultServerUrl}\n`, 'utf8')
 fs.writeFileSync(path.join(assetsDir, 'client-build-id.txt'), buildId, 'utf8')
-console.log(`默认预填服务器地址：${defaultServerUrl}`)
+generateThirdPartyNotices([path.join(assetsDir, 'THIRD_PARTY_NOTICES.txt')])
+console.log(defaultServerUrl ? `默认预填服务器地址：${defaultServerUrl}` : '未预填默认服务器地址（首次启动进入服务器地址填写页）')
 
 for (const [bucket, size] of [['mipmap-mdpi', 48], ['mipmap-hdpi', 72], ['mipmap-xhdpi', 96], ['mipmap-xxhdpi', 144], ['mipmap-xxxhdpi', 192]]) {
   const dir = path.join(androidSrcDir, 'res', bucket)
@@ -87,10 +90,18 @@ function spawnSyncPyResize(source, target, size) {
   }
 }
 
-const keystorePath = path.join(androidSrcDir, 'keystore', 'mingxi-release.keystore')
-const storePass = process.env.ANDROID_KEYSTORE_PASS || 'mingxi-local-123456'
+const releaseMode = isReleaseBuild()
+const keystorePath = process.env.ANDROID_KEYSTORE_PATH
+  ? path.resolve(process.env.ANDROID_KEYSTORE_PATH)
+  : path.join(androidSrcDir, 'keystore', 'mingxi-release.keystore')
+const storePass = releaseMode ? (process.env.ANDROID_KEYSTORE_PASS || '') : (process.env.ANDROID_KEYSTORE_PASS || 'mingxi-local-123456')
 const keyPass = process.env.ANDROID_KEY_PASS || storePass
-if (!exists(keystorePath)) {
+if (releaseMode) {
+  if (!exists(keystorePath)) throw new Error(`正式发行签名证书不存在：${keystorePath}，请先通过 keytool 生成正式 keystore 或设置 ANDROID_KEYSTORE_PATH`)
+  if (!storePass || storePass === 'mingxi-local-123456' || storePass.length < 16) {
+    throw new Error('正式发行构建要求通过环境变量设置不少于 16 位且非默认测试密码的 ANDROID_KEYSTORE_PASS，拒绝用测试密码签发正式包')
+  }
+} else if (!exists(keystorePath)) {
   fs.mkdirSync(path.dirname(keystorePath), { recursive: true })
   console.log('生成局域网测试用签名证书（正式对外发布请通过环境变量配置自己的 keystore）…')
   run(keytoolBin, [
@@ -153,6 +164,18 @@ const verifyInfo = runCapture(javaBin, ['-cp', apksignerJar, 'com.android.apksig
 if (!/Verified using v[123] scheme.*: true/.test(verifyInfo)) {
   throw new Error(`APK 签名校验未通过：\n${verifyInfo}`)
 }
+
+const apkEntries = unzipSync(new Uint8Array(fs.readFileSync(outPath)))
+const urlFileEntry = Object.keys(apkEntries).find((key) => key.endsWith('assets/default-server-url.txt'))
+const noticesEntry = Object.keys(apkEntries).find((key) => key.endsWith('assets/THIRD_PARTY_NOTICES.txt'))
+if (!urlFileEntry || !noticesEntry) throw new Error('APK 包内缺少 default-server-url.txt 或 THIRD_PARTY_NOTICES.txt')
+const packagedUrl = new TextDecoder().decode(apkEntries[urlFileEntry]).trim()
+const packagedNoticesBytes = apkEntries[noticesEntry].length
+if (isPrivateLanUrl(packagedUrl) || (releaseMode && packagedUrl !== '')) {
+  throw new Error(`APK 包内 default-server-url.txt 包含不合规预填地址：${packagedUrl || '(空)'}`)
+}
+if (packagedNoticesBytes < 50_000) throw new Error(`APK 包内第三方许可证清单体积异常（${packagedNoticesBytes} 字节）`)
+console.log(`APK 包内校验通过：预填地址="${packagedUrl || '(留空，首次启动填写)'}"，许可证清单 ${(packagedNoticesBytes / 1024).toFixed(0)} KB`)
 
 const stat = fs.statSync(outPath)
 updatePackageManifest('android', {

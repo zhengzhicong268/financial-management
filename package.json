@@ -1,7 +1,7 @@
 {
   "name": "mingxi-finance",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0-rc.1",
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
@@ -28,6 +28,9 @@
     "build:android": "node scripts/build-android-apk.mjs",
     "build:windows": "node scripts/build-windows-exe.mjs",
     "build:packages": "npm run build:android && npm run build:windows",
+    "notices": "node scripts/generate-third-party-notices.mjs",
+    "test:release": "node --test scripts/test-release-guards.mjs",
+    "release:prepare": "node scripts/prepare-release.mjs",
     "test:ofd-bank": "node ./server/node_modules/tsx/dist/cli.mjs --test scripts/test-ofd-and-bank.ts",
     "test:vouchers": "node ./server/node_modules/tsx/dist/cli.mjs --test scripts/test-vouchers.ts"
   },
