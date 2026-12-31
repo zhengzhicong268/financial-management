@@ -1063,4 +1063,64 @@ assert((await m3C2.call('POST', `/budgets/overruns/${ovCancel.json.id}/cancel`, 
 const cancelled = await m3C1.call('POST', `/budgets/overruns/${ovCancel.json.id}/cancel`, {})
 assert(cancelled.status === 200 && cancelled.json.status === 'CANCELLED', '申请人撤回待审申请失败')
 
+
+// M3 收尾：部门预算趋势、同比环比与按权限过滤导出
+const trendDept = await boss.call('POST', '/departments', { name: `M3趋势部-${suffix}` })
+const trendDeptId = trendDept.json.id
+const trendDeptName = trendDept.json.name
+assert(trendDept.status === 201 && Boolean(trendDeptId), '趋势测试部门创建失败')
+const trendStaffUser = await admin.call('POST', '/accounts', { username: `m3dstaff${suffix}`, name: '趋势部普通员工', role: 'employee', password })
+const trendMgrUser = await admin.call('POST', '/accounts', { username: `m3dmgr${suffix}`, name: '趋势部负责人', role: 'employee', password })
+await boss.call('PATCH', `/accounts/${trendStaffUser.json.membershipId}`, { departmentId: trendDeptId, isDepartmentManager: false })
+await boss.call('PATCH', `/accounts/${trendMgrUser.json.membershipId}`, { departmentId: trendDeptId, isDepartmentManager: true })
+const trendStaffClient = new Client()
+const trendMgrClient = new Client()
+for (const [client, u] of [[trendStaffClient, trendStaffUser], [trendMgrClient, trendMgrUser]]) {
+  const l = await client.call('POST', '/auth/login', { username: u.json.username, password })
+  client.csrf = l.json.csrfToken
+  assert(l.status === 200 || l.status === 201, '趋势测试账号登录失败')
+}
+await finance.call('PUT', `/budgets/departments/${trendDeptId}`, { year: 2026, month: 12, budget: 600, warnPct: 80, hardBlock: false })
+await finance.call('PUT', `/budgets/departments/${trendDeptId}`, { year: 2026, month: 0, budget: 5000, warnPct: 80, hardBlock: false })
+for (const [date, amount, label] of [['2026-11-10', 200, '十一月基础'], ['2026-12-05', 300, '十二月当月'], ['2025-12-05', 120, '去年十二月']]) {
+  const e = await finance.call('POST', '/expenses', { date, title: `趋势测试${label}-${suffix}`, amount, category: '办公用品', paymentMethod: '公司付款', ownerUserId: trendStaffUser.json.userId })
+  assert(e.status === 201 && e.json.departmentId === trendDeptId, `趋势测试费用创建失败：${label}`)
+}
+const mgrTrend = await trendMgrClient.call('GET', '/budgets/trend?year=2026&month=12')
+assert(mgrTrend.status === 200 && mgrTrend.json.scope === 'department' && !('company' in mgrTrend.json) && mgrTrend.json.departments.length === 1, '趋势接口向部门管理层泄露公司或其他部门数据')
+const dTrend = mgrTrend.json.departments[0]
+assert(dTrend.departmentId === trendDeptId && dTrend.focus.spent === 300 && dTrend.focus.prevMonthSpent === 200 && dTrend.focus.momPct === 50 && dTrend.focus.prevYearMonthSpent === 120 && dTrend.focus.yoyPct === 150, '部门 12 月趋势或环比同比数值不正确：' + JSON.stringify(dTrend.focus))
+assert(dTrend.annual.budget === 5000 && dTrend.annual.spent === 500 && dTrend.monthly.length === 12 && dTrend.monthly[10].budget === 0 && dTrend.monthly[10].spent === 200, '部门年度或 12 个月预算序列不正确')
+const janTrend = await trendMgrClient.call('GET', '/budgets/trend?year=2026&month=1')
+assert(janTrend.json.departments[0].focus.prevMonthSpent === 120 && janTrend.json.departments[0].focus.momPct === -100 && janTrend.json.departments[0].focus.yoyPct === null, '一月环比跨年取上年 12 月或零基期同比为 null 规则失败')
+assert((await trendStaffClient.call('GET', '/budgets/trend?year=2026&month=12')).status === 403, '非管理层普通员工可读取预算趋势')
+assert((await hrClient.call('GET', '/budgets/trend?year=2026&month=12')).status === 403, '非管理层人事可读取预算趋势')
+assert((await admin.call('GET', '/budgets/trend?year=2026&month=12')).status === 403, 'admin 可读取预算趋势')
+const finTrend = await finance.call('GET', '/budgets/trend?year=2026&month=12')
+assert(finTrend.status === 200 && finTrend.json.scope === 'company' && finTrend.json.company && finTrend.json.company.monthly.length === 12 && finTrend.json.company.annual.budget === 1200000, '财务公司趋势视图数据不正确')
+assert((await trendMgrClient.call('GET', '/projects')).status === 403 && (await trendMgrClient.call('GET', '/vouchers/export?month=2026-12')).status === 403, '部门管理层仍可越权访问项目预算或凭证导出')
+
+const dlUrl = `${baseURL}/api/v1/budgets/export?year=2026&month=12`
+const mgrExpRes = await fetch(dlUrl, { headers: { cookie: trendMgrClient.cookie } })
+assert(mgrExpRes.status === 200 && (mgrExpRes.headers.get('content-type') || '').includes('spreadsheetml'), '部门管理层导出预算 Excel 失败：HTTP ' + mgrExpRes.status)
+const mgrWb = new ExcelJS.Workbook()
+await mgrWb.xlsx.load(Buffer.from(await mgrExpRes.arrayBuffer()))
+assert(mgrWb.worksheets.map((ws) => ws.name).join(',') === '预算执行汇总,月度趋势明细', '预算导出工作表名称不正确')
+assert(mgrWb.getWorksheet('预算执行汇总').rowCount === 2 && mgrWb.getWorksheet('月度趋势明细').rowCount === 13, '部门管理层导出行数不是仅本部门范围')
+let mgrAllText = ''
+for (const ws of mgrWb.worksheets) ws.eachRow((row) => row.eachCell((cell) => { mgrAllText += String(cell.value ?? '') + ' ' }))
+assert(mgrAllText.includes(trendDeptName) && !mgrAllText.includes(m3DeptCName) && !mgrAllText.includes('公司整体汇总') && !mgrAllText.includes('M2研发一部'), '部门管理层导出文件包含公司汇总或其他部门信息')
+const mgrSummarySheet = mgrWb.getWorksheet('预算执行汇总')
+assert(Number(mgrSummarySheet.getRow(2).getCell(8).value) === 300, '导出 Excel 中 12 月费用金额不等于 300')
+const finExpRes = await fetch(dlUrl, { headers: { cookie: finance.cookie } })
+assert(finExpRes.status === 200, '财务导出公司预算报表失败')
+const finWb = new ExcelJS.Workbook()
+await finWb.xlsx.load(Buffer.from(await finExpRes.arrayBuffer()))
+let finAllText = ''
+for (const ws of finWb.worksheets) ws.eachRow((row) => row.eachCell((cell) => { finAllText += String(cell.value ?? '') + ' ' }))
+assert(finWb.getWorksheet('预算执行汇总').rowCount > 3 && finAllText.includes('公司整体汇总') && finAllText.includes(trendDeptName), '财务导出未包含公司汇总与各部门')
+assert((await fetch(dlUrl, { headers: { cookie: trendStaffClient.cookie } })).status === 403, '普通员工可下载预算执行 Excel')
+assert((await fetch(dlUrl, { headers: { cookie: admin.cookie } })).status === 403, 'admin 可下载预算执行 Excel')
+
+
 console.log(`API_LEDGER_SMOKE_PASS checks=${checks} company=${boot.json.company.name} invoice=${invoiceId} paidReimbursement=${rid}`)

@@ -1288,6 +1288,33 @@ try {
   await emp.page.keyboard.press('Escape')
   pass('超预算放行后费用可正常录入，预算通知权限内跳转且普通员工无预算消息')
 
+  await fin.page.goto(`${baseURL}/budgets?year=2026&month=12`, { waitUntil: 'networkidle' })
+  await fin.page.getByLabel('预算年份').fill('2026')
+  await fin.page.getByLabel('预算周期').selectOption('12')
+  const m3TrendSectionFin = fin.page.getByTestId('budget-trend-section')
+  await m3TrendSectionFin.waitFor({ timeout: 15000 })
+  await fin.page.getByLabel('趋势查看范围').selectOption({ label: m1RenamedDept })
+  await m3TrendSectionFin.getByTestId('trend-summary-cards').waitFor({ timeout: 15000 })
+  await m3TrendSectionFin.getByTestId('budget-trend-chart').waitFor({ timeout: 15000 })
+  await m3TrendSectionFin.screenshot({ path: path.join(output, 'm3-trend-chart.png') })
+  pass('财务预算管理页可切换公司或部门查看 12 个月趋势与同环比卡片')
+
+  await m2Manager.page.goto(`${baseURL}/budgets?year=2026&month=12`, { waitUntil: 'networkidle' })
+  const m3TrendSectionMgr = m2Manager.page.getByTestId('budget-trend-section')
+  await m3TrendSectionMgr.waitFor({ timeout: 15000 })
+  assert((await m2Manager.page.getByLabel('趋势查看范围').count()) === 0, '部门管理层趋势页出现可切换其他部门或公司的下拉框')
+  const m3MgrTrendText = await m3TrendSectionMgr.innerText()
+  assert(m3MgrTrendText.includes(m1RenamedDept) && !m3MgrTrendText.includes('公司整体'), '部门管理层趋势区泄露公司整体信息')
+  const [m3Download] = await Promise.all([
+    m2Manager.page.waitForEvent('download', { timeout: 15000 }),
+    m3TrendSectionMgr.getByRole('button', { name: '导出预算 Excel' }).click(),
+  ])
+  const m3DownloadPath = path.join(output, `tmp-m3-download-${Date.now()}.xlsx`)
+  await m3Download.saveAs(m3DownloadPath)
+  const m3DlBytes = fs.readFileSync(m3DownloadPath)
+  fs.unlinkSync(m3DownloadPath)
+  assert(m3Download.suggestedFilename().endsWith('.xlsx') && m3DlBytes[0] === 0x50 && m3DlBytes[1] === 0x4b && m3DlBytes.length > 1000, `浏览器导出的预算文件不是有效 xlsx：${m3Download.suggestedFilename()}`)
+  pass('部门管理层预算页无跨部门筛选，导出 Excel 文件下载完整有效')
   const allErrors = [...fin.errors, ...emp.errors, ...boss.errors, ...adm.errors, ...pwdUser.errors, ...hr.errors, ...m2Manager.errors]
   assert(allErrors.length === 0, `浏览器运行期异常：${allErrors.join(' | ')}`)
   console.log(`BACKEND_UI_E2E_PASS checks=${checks.length}`)

@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
-import { Building2, Pencil, Plus, Settings2, ShieldAlert } from 'lucide-react'
+import { Building2, Download, Pencil, Plus, Settings2, ShieldAlert } from 'lucide-react'
+import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { toast } from 'sonner'
 import { Field, PageHeader } from '@/components/shared'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import { apiRequest } from '@/lib/api'
+import { apiBlob, apiRequest, saveBlobAsFile } from '@/lib/api'
 import { money } from '@/lib/finance'
 
 interface BudgetUsage {
@@ -60,6 +61,32 @@ interface OverrunRow {
   canCancel: boolean
 }
 
+interface TrendMonthRow {
+  month: number
+  budget: number
+  spent: number
+  remaining: number
+  usagePct: number
+  hasBudget: boolean
+  overBudget: boolean
+}
+
+interface TrendSeries {
+  monthly: TrendMonthRow[]
+  annual: { budget: number; spent: number; prevYearSpent: number; yoyPct: number | null }
+  focus: TrendMonthRow & { prevMonthSpent: number; prevYearMonthSpent: number; momPct: number | null; yoyPct: number | null }
+}
+
+interface BudgetTrend {
+  scope: 'company' | 'department'
+  year: number
+  month: number
+  focusMonth: number
+  focusLabel: string
+  company?: TrendSeries
+  departments: Array<{ departmentId: string; departmentName: string } & TrendSeries>
+}
+
 const defaultYear = new Date().getFullYear()
 const defaultMonth = new Date().getMonth() + 1
 
@@ -86,6 +113,9 @@ export default function Budgets() {
   const [month, setMonth] = useState(String(initialMonth))
   const [data, setData] = useState<BudgetOverview | null>(null)
   const [overruns, setOverruns] = useState<OverrunRow[]>([])
+  const [trend, setTrend] = useState<BudgetTrend | null>(null)
+  const [trendScope, setTrendScope] = useState('company')
+  const [exporting, setExporting] = useState(false)
   const [error, setError] = useState('')
 
   const [editing, setEditing] = useState<DepartmentBudgetRow | null>(null)
@@ -108,14 +138,39 @@ export default function Budgets() {
   const load = useCallback(async () => {
     const selectedYear = Number(year) || defaultYear
     const selectedMonth = Number(month)
-    const [overview, overrunList] = await Promise.all([
+    const [overview, overrunList, trendData] = await Promise.all([
       apiRequest<BudgetOverview>(`/budgets?year=${selectedYear}&month=${selectedMonth}`),
       apiRequest<OverrunRow[]>(`/budgets/overruns?year=${selectedYear}`),
+      apiRequest<BudgetTrend>(`/budgets/trend?year=${selectedYear}&month=${selectedMonth}`),
     ])
     setData(overview)
     setOverruns(overrunList)
+    setTrend(trendData)
     setError('')
   }, [year, month])
+
+  const downloadReport = async () => {
+    setExporting(true)
+    try {
+      const selectedYear = Number(year) || defaultYear
+      const selectedMonth = Number(month)
+      const blob = await apiBlob(`/budgets/export?year=${selectedYear}&month=${selectedMonth}`)
+      const suffix = selectedMonth === 0 ? '年度' : `${selectedMonth}月`
+      saveBlobAsFile(blob, `${isGlobal ? '预算执行报表' : '部门预算执行'}_${selectedYear}年${suffix}.xlsx`)
+      toast.success('预算执行 Excel 已导出（仅包含当前身份可见的预算范围）')
+    } catch (reason) {
+      toast.error(reason instanceof Error ? reason.message : '导出预算报表失败')
+    } finally {
+      setExporting(false)
+    }
+  }
+
+  const trendSeries: TrendSeries | undefined = trend
+    ? isGlobal
+      ? (trendScope === 'company' ? trend.company : trend.departments.find((d) => d.departmentId === trendScope) || trend.company)
+      : trend.departments[0]
+    : undefined
+  const pctText = (value: number | null | undefined) => (value === null || value === undefined ? '—' : `${value > 0 ? '+' : ''}${value}%`)
 
   useEffect(() => {
     const timer = window.setTimeout(() => { void load().catch((reason) => setError(reason instanceof Error ? reason.message : '预算加载失败')) }, 0)
@@ -267,6 +322,59 @@ export default function Budgets() {
           </section>)}
         </div>
       )}
+    </section>}
+
+    {trend && trendSeries && <section aria-label="预算执行趋势" data-testid="budget-trend-section" className="mt-8">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="font-display text-lg font-semibold text-ink">预算执行趋势与同比环比</h2>
+          <p className="mt-0.5 text-xs text-muted-foreground">{trend.scope === 'company' ? '月度口径按自然月汇总；部门费用按发生部门快照归属，未分配部门费用计入公司整体。' : '仅展示本部门预算与支出趋势，不包含公司汇总或其他部门数据。'}</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {isGlobal && <select aria-label="趋势查看范围" value={trendScope === 'company' || trend.departments.some((d) => d.departmentId === trendScope) ? trendScope : 'company'} onChange={(e) => setTrendScope(e.target.value)} className="h-11 rounded-lg border border-input bg-white px-3 text-sm">
+            <option value="company">公司整体</option>{trend.departments.map((d) => <option key={d.departmentId} value={d.departmentId}>{d.departmentName}</option>)}
+          </select>}
+          {!isGlobal && <span className="rounded-lg bg-[#e5efe8] px-3 py-2 text-xs font-medium text-primary">{trend.departments[0]?.departmentName}</span>}
+          <Button type="button" variant="outline" onClick={() => { void downloadReport() }} disabled={exporting} className="h-11 bg-white"><Download />{exporting ? '导出中…' : '导出预算 Excel'}</Button>
+        </div>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" data-testid="trend-summary-cards">
+        <div className="rounded-2xl border border-border bg-[#fcfdfc] p-4">
+          <div className="text-xs text-muted-foreground">{trend.year} 年累计费用</div>
+          <div className="mt-2 font-mono text-xl font-semibold text-ink">{money(trendSeries.annual.spent)}</div>
+          <div className="mt-1 text-xs text-muted-foreground">年度预算 {trendSeries.annual.budget > 0 ? money(trendSeries.annual.budget) : '未设置'}</div>
+        </div>
+        <div className="rounded-2xl border border-border bg-[#fcfdfc] p-4">
+          <div className="text-xs text-muted-foreground">{trend.focusMonth} 月费用与执行率</div>
+          <div className="mt-2 font-mono text-xl font-semibold text-ink">{money(trendSeries.focus.spent)}</div>
+          <div className="mt-1 text-xs text-muted-foreground">预算 {trendSeries.focus.hasBudget ? money(trendSeries.focus.budget) : '未设置'} · 使用率 {trendSeries.focus.hasBudget ? `${trendSeries.focus.usagePct}%` : '—'}</div>
+        </div>
+        <div className="rounded-2xl border border-border bg-[#fcfdfc] p-4" data-testid="trend-mom-card">
+          <div className="text-xs text-muted-foreground">{trend.focusMonth} 月环比上月</div>
+          <div className="mt-2 font-mono text-xl font-semibold text-ink">{pctText(trendSeries.focus.momPct)}</div>
+          <div className="mt-1 text-xs text-muted-foreground">上月费用 {money(trendSeries.focus.prevMonthSpent)}</div>
+        </div>
+        <div className="rounded-2xl border border-border bg-[#fcfdfc] p-4" data-testid="trend-yoy-card">
+          <div className="text-xs text-muted-foreground">{trend.focusMonth} 月同比去年同月</div>
+          <div className="mt-2 font-mono text-xl font-semibold text-ink">{pctText(trendSeries.focus.yoyPct)}</div>
+          <div className="mt-1 text-xs text-muted-foreground">去年同期 {money(trendSeries.focus.prevYearMonthSpent)}</div>
+        </div>
+      </div>
+
+      <div className="mt-4 rounded-2xl border border-border bg-[#fcfdfc] p-4" data-testid="budget-trend-chart">
+        <ResponsiveContainer width="100%" height={280}>
+          <BarChart data={trendSeries.monthly.map((m) => ({ name: `${m.month}月`, 预算: m.budget, 实际费用: m.spent }))}>
+            <CartesianGrid strokeDasharray="3 3" vertical={false} />
+            <XAxis dataKey="name" fontSize={12} />
+            <YAxis fontSize={12} />
+            <Tooltip formatter={(value) => money(Number(value))} />
+            <Legend />
+            <Bar dataKey="预算" fill="#b7cbbf" radius={[4, 4, 0, 0]} />
+            <Bar dataKey="实际费用" fill="#176344" radius={[4, 4, 0, 0]} />
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
     </section>}
 
     {data && <section aria-label="超预算申请列表" data-testid="overrun-section" className="mt-8">
